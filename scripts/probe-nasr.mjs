@@ -13,7 +13,6 @@ execFileSync('unzip', ['-o', '-q', '-j', join(work, 'z.zip'), '-d', work]);
 const files = readdirSync(work).filter((f) => f.endsWith('.csv'));
 const n = (msg) => console.log('::notice::' + msg.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A'));
 n(c.fileName + ' files: ' + files.join(' '));
-const want = ['FRQ.csv', 'COM.csv', 'FSS_BASE.csv'];
 {
   const rows = parseCsv(readFileSync(join(work, 'FRQ.csv'), 'latin1'));
   const line = (r) => Object.values(r).slice(1).filter(Boolean).join(';');
