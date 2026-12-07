@@ -16,13 +16,16 @@ n(c.fileName + ' files: ' + files.join(' '));
 const want = ['FRQ.csv', 'COM.csv', 'FSS_BASE.csv'];
 {
   const rows = parseCsv(readFileSync(join(work, 'FRQ.csv'), 'latin1'));
-  const count = (k) => { const m = {}; for (const r of rows) m[r[k]] = (m[r[k]] ?? 0) + 1; return Object.entries(m).sort((a, b) => b[1] - a[1]).map(([a, b]) => a + '=' + b).join(' | '); };
-  n('FRQ FACILITY_TYPE: ' + count('FACILITY_TYPE'));
-  n('FRQ SERVICED_SITE_TYPE: ' + count('SERVICED_SITE_TYPE'));
-  n(('FRQ FREQ_USE: ' + count('FREQ_USE')).slice(0, 20000));
-  const g = rows.filter((r) => ['GNV', 'X60', '42J', 'CTY', 'TLH', '24J', 'JAX'].includes(r.SERVICED_FACILITY) || ['GNV', 'X60', '42J', 'CTY', 'TLH', '24J', 'ZJX'].includes(r.FACILITY));
-  n('FRQ sample: ' + g.slice(0, 120).map((r) => Object.values(r).slice(1).filter(Boolean).join(';')).join('\n'));
+  const line = (r) => Object.values(r).slice(1).filter(Boolean).join(';');
+  const fl = rows.filter((r) => r.SERVICED_STATE === 'FL');
+  n('RCAG FL: ' + fl.filter((r) => r.FACILITY_TYPE === 'RCAG').slice(0, 40).map(line).join('\n'));
+  n('ARTCC/FSS/RCO FL: ' + rows.filter((r) => ['ARTCC', 'FSS', 'RCO'].includes(r.FACILITY_TYPE) && (r.SERVICED_STATE === 'FL' || /^Z(JX|MA)$/.test(r.FACILITY))).slice(0, 40).map(line).join('\n'));
+  n('serviced 24J/2J9/X60/CTY all: ' + rows.filter((r) => ['24J', '2J9', 'X60', 'CTY', '2IS'].includes(r.SERVICED_FACILITY)).map(line).join('\n'));
+  n('FL helo/other uses: ' + fl.filter((r) => !/^(CTAF|UNICOM|LCL|GND|CD|ATIS|D-ATIS|APCH|DEP|CLASS|EMERG)/.test(r.FREQ_USE) && r.FACILITY_TYPE !== 'NAVAID').slice(0, 60).map(line).join('\n'));
+  const agy = parseCsv(readFileSync(join(work, 'MTR_AGY.csv'), 'latin1'));
+  n('MTR_AGY cols ' + Object.keys(agy[0]).join(',') + '\n' + agy.filter((r) => /VR1006|IR031|VR1098/.test(JSON.stringify(r))).map(line).join('\n'));
 }
+const want = [];
 for (const f of want) {
   const rows = parseCsv(readFileSync(join(work, f), 'latin1'));
   const keys = Object.keys(rows[0] ?? {});
