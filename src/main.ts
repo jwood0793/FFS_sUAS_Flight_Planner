@@ -20,6 +20,8 @@ import { briefModel, renderBriefTab, readyChip, type BriefModel, type Population
 import { loadPopulation, populationSaved, type PopulationGrid, type PopulationResult } from './data/population';
 import { populationReport, type PopulationReport } from './checks/population';
 import { briefText, briefHtml } from './brief/brief';
+import { loadFrequencies, frequenciesSaved, type FreqResult } from './data/freq';
+import { frequencyPlan, type FreqPlan } from './checks/frequencies';
 
 const STORE_KEY = 'ffs-plan-v1';
 
@@ -54,6 +56,9 @@ let geo: Geometry | null = null;
 let result: RunResult | null = null;
 let weather: WeatherData | null = null;
 let population: PopulationResult | null = null;
+let freqData: FreqResult | null = null;
+/** Frequency list for the current geometry and check run, worked out once per run and mission. */
+let freqCache: { geo: Geometry; result: RunResult; data: FreqResult | null; mission: string; nm: number; plan: FreqPlan } | null = null;
 /** Census population for the current geometry, worked out once per geometry. */
 let popCache: { geo: Geometry; grid: PopulationGrid; report: PopulationReport | null } | null = null;
 let weatherLoading = false;
@@ -401,14 +406,16 @@ async function run() {
   showTab('checks');
   $('#tab-checks').innerHTML = '<p class="hint">Checking FAA airspace, MTR, SUA, TFR, airport and obstacle data, and the weather…</p>';
   try {
-    const [r, w, p] = await Promise.all([
+    const [r, w, p, fq] = await Promise.all([
       runChecks(plan, geo, running.signal),
       loadWeather(geo.center, running.signal).catch(() => null),
       loadPopulation(running.signal).catch(() => null),
+      loadFrequencies(running.signal).catch(() => null),
     ]);
     result = r;
     weather = w;
     population = p;
+    freqData = fq;
     mapView.drawReport(result.report);
   } catch (e) {
     $('#tab-checks').innerHTML = `<div class="banner unknown">Check failed: ${esc((e as Error).message)}</div>`;
@@ -450,6 +457,7 @@ function renderChecks() {
   const win = planWindow(plan);
   const tz = weather?.grid?.timeZone ?? undefined;
   const wxCards = wr ? wr.checks.map((c, i) => card(c, i, 'w')).join('') : '';
+  const fp = currentFreq();
   $('#tab-checks').innerHTML = `
     <div class="banner ${overall}">${esc(headline)}</div>
     <p class="hint">Checked ${new Date(result.ranAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} on the buffered area, at ${plan.altitudeFt} ft AGL.
@@ -463,6 +471,8 @@ function renderChecks() {
     ${cr ? card(cr, 0, 'c') : ''}
     <h2>Airspace and hazards</h2>
     ${cards}
+    <h2>Frequencies to monitor <button class="why inline" data-rules="OG-1,POL-V2a2,NWCG-AirGuard" aria-label="Rules behind the frequency list">Why?</button></h2>
+    ${fp ? freqHtml(fp) : ''}
     <p class="disclaimer">This tool advises. The RPIC keeps final authority for the flight and must confirm airspace, TFRs and NOTAMs from official FAA sources before launch (POL III.2.a).</p>
   `;
   bindWhy($('#tab-checks'));
@@ -479,10 +489,42 @@ function renderChecks() {
   );
 }
 
+// ---------- Frequencies to monitor ----------
+function currentFreq(): FreqPlan | null {
+  if (!geo || !result) return null;
+  const c = freqCache;
+  if (c && c.geo === geo && c.result === result && c.data === freqData && c.mission === plan.mission && c.nm === plan.deconflictNm) return c.plan;
+  const fp = frequencyPlan(
+    { flight: geo.flight, buffered: geo.buffered, center: geo.center, deconflictNm: plan.deconflictNm, mission: plan.mission, corridors: result.report.corridors },
+    freqData?.data ?? null,
+  );
+  freqCache = { geo, result, data: freqData, mission: plan.mission, nm: plan.deconflictNm, plan: fp };
+  return fp;
+}
+
+function freqHtml(fp: FreqPlan): string {
+  const row = (i: FreqPlan['groups'][number]['items'][number]) => `<tr${i.key ? ' class="key"' : ''}>
+      <td class="mhz">${i.freq ? esc(i.freq) : ''}${i.phone ? `${i.freq ? '<br>' : ''}<a href="tel:${esc(i.phone.replace(/[^0-9+]/g, ''))}">${esc(i.phone)}</a>` : ''}</td>
+      <td><strong>${esc(i.use)}</strong>${i.unconfirmed ? ' <span class="chip caution">Unconfirmed</span>' : ''} · ${esc(i.who)}${i.detail ? `<div class="detail">${esc(i.detail)}</div>` : ''}</td>
+    </tr>`;
+  const groups = fp.groups
+    .map(
+      (g) => `<details class="card freq" ${g.id === 'airports' || g.id === 'atc' || g.id === 'mtr' || (g.id === 'fire' && (plan.mission === 'emergency' || plan.mission === 'ignition')) ? 'open' : ''}>
+      <summary><div class="card-head"><div><div class="card-title">${esc(g.title)}</div>${g.note ? `<div class="card-sum">${esc(g.note)}</div>` : ''}</div></div></summary>
+      ${g.items.length ? `<table class="data freq-table">${g.items.map(row).join('')}</table>` : '<p class="hint">None found nearby.</p>'}
+    </details>`,
+    )
+    .join('');
+  return `${fp.missing ? `<div class="banner unknown">${esc(fp.missing)}</div>` : ''}
+    <p class="hint">Listen on an aviation-band radio or scanner. Transmit only on channels your radio and role are authorized for; the incident's own channels come from the IAP or dispatch.</p>
+    ${groups}
+    ${fp.dataNote ? `<div class="data-note">${esc(fp.dataNote)}${freqData?.source === 'saved copy' ? ' Saved copy on this device.' : ''}</div>` : ''}`;
+}
+
 // ---------- Brief tab (scope section D) ----------
 function currentBrief(): BriefModel | null {
   if (!geo || !result) return null;
-  return briefModel(plan, geo, result, checkAuthorization(authInput(plan, geo), result.report.facts), weatherReport(), populationInput(geo));
+  return briefModel(plan, geo, result, checkAuthorization(authInput(plan, geo), result.report.facts), weatherReport(), populationInput(geo), currentFreq());
 }
 
 function populationInput(g: Geometry): PopulationInput {
@@ -637,6 +679,7 @@ async function renderData() {
   const body = $('#tab-data');
   const pack = await packSummary();
   const popSaved = await populationSaved();
+  const fqSaved = await frequenciesSaved();
   const now = Date.now();
   const lastRun = result
     ? `<h2>Last check</h2><table class="data"><tr><th>Dataset</th><th>Source</th><th>Effective</th></tr>
@@ -657,6 +700,7 @@ async function renderData() {
           : ''
       }
       <tr><td>Population (Census ${esc(population?.grid?.header.vintage ?? '2020')})</td><td>${population?.grid ? esc(population.source) : `unavailable${population?.error ? `<br><small>${esc(population.error)}</small>` : ''}`}</td><td>${population?.savedAt ? esc(new Date(population.savedAt).toLocaleDateString()) : ''}</td></tr>
+      <tr><td>Radio frequencies (FAA NASR)</td><td>${freqData?.data ? esc(freqData.source) : `unavailable${freqData?.error ? `<br><small>${esc(freqData.error)}</small>` : ''}`}</td><td>${esc(freqData?.data?.effective ?? '')}</td></tr>
       <tr><td>Ground elevation</td><td>${result.groundAssumed ? 'assumed (no connection)' : 'USGS'}</td><td>${Math.round(result.groundFt)} ft MSL</td></tr>
       </table>`
     : '';
@@ -674,6 +718,7 @@ async function renderData() {
         : '<p class="hint">No offline pack saved on this device.</p>'
     }
     <p class="hint">Census 2020 population grid (ground risk hint): ${popSaved ? `saved on this device ${esc(new Date(popSaved.savedAt).toLocaleDateString())}` : 'not saved on this device yet'}.</p>
+    <p class="hint">Radio frequency list (FAA NASR): ${fqSaved ? `saved on this device ${esc(new Date(fqSaved.savedAt).toLocaleDateString())}${fqSaved.cycle ? `, cycle ${esc(fqSaved.cycle)}` : ''}` : 'not saved on this device yet'}.</p>
     <div class="row">
       <button class="btn primary" id="dl-pack">${pack.length ? 'Update Florida pack' : 'Download Florida pack'}</button>
       ${pack.length ? '<button class="btn" id="clear-pack">Delete pack</button>' : ''}

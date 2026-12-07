@@ -179,3 +179,9 @@ details.suggest > summary { cursor: pointer; color: var(--brand-2); font-weight:
 .row.end { justify-content: flex-end; }
 .hz-group h3 { font-size: 16px; margin: 16px 0 4px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .hz-group h3 .btn.small { margin-left: auto; }
+
+/* Frequencies to monitor */
+.why.inline { margin-left: 8px; vertical-align: middle; }
+.freq-table td.mhz { width: 7em; white-space: nowrap; font-weight: 600; font-variant-numeric: tabular-nums; }
+.freq-table tr.key td.mhz { font-size: 16px; }
+.freq-table .detail { color: var(--muted); font-size: 13px; }

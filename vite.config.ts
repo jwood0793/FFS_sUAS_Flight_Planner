@@ -32,7 +32,7 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,svg,png}'],
         runtimeCaching: [
           {
-            // TFR and MTR files published by the deploy workflow: always try for the newest,
+            // TFR, MTR and frequency files published by the deploy workflow: always try for the newest,
             // fall back to the last copy when offline.
             urlPattern: ({ url, sameOrigin }) => sameOrigin && /\/data\/[a-z]+\.json$/.test(url.pathname),
             handler: 'NetworkFirst',

@@ -1,0 +1,25 @@
+name: Check frequency list
+
+# Builds data/freq.json from the real FAA NASR file when the builder changes
+# and reports what it lists near a few known places, so a change can be
+# checked before it reaches the live site.
+on:
+  pull_request:
+    paths:
+      - scripts/freq-parse.mjs
+      - scripts/check-freq.mjs
+      - .github/workflows/freq-check.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/check-freq.mjs

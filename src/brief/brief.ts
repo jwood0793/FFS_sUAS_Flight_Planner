@@ -4,6 +4,7 @@ import { PATH_TITLE } from '../checks/authorization';
 import type { WeatherReport } from '../checks/weather';
 import type { CheckResult } from '../checks/types';
 import { ON_SCENE_LABEL, type CrewedReport } from '../checks/crewed';
+import { freqSummary, type FreqPlan } from '../checks/frequencies';
 import { emptyEntry, GROUP_LABEL, LEVEL_LABEL, SEVERITY_LABEL, LIKELIHOOD_LABEL, type GroundType, type HazardEntry, type RiskAssessment } from './risk';
 
 /**
@@ -31,6 +32,11 @@ export interface BriefState {
   dispatch: boolean;
   aerialSup: boolean;
   frequencies: string;
+  /** Incident air-to-ground channels the UAS team monitors (OG resource order). */
+  agPrimary: string;
+  agSecondary: string;
+  /** Radios set to the frequencies to monitor near the area. */
+  radiosSet: boolean;
   contacts: boolean;
   wxBriefed: boolean;
   deconflicted: boolean;
@@ -72,6 +78,9 @@ export const DEFAULT_BRIEF: BriefState = {
   dispatch: false,
   aerialSup: false,
   frequencies: '',
+  agPrimary: '',
+  agSecondary: '',
+  radiosSet: false,
   contacts: false,
   wxBriefed: false,
   deconflicted: false,
@@ -154,6 +163,8 @@ export interface BriefContext {
   crewed?: CrewedReport | null;
   /** What the pilot set about crewed aircraft on scene ('' = not set). */
   onScene?: string;
+  /** Frequencies to monitor near the area; null if the list is not loaded. */
+  freq?: FreqPlan | null;
 }
 
 const checkOf = (r: AirspaceReport, id: string): CheckResult | undefined => r.checks.find((c) => c.id === id);
@@ -217,14 +228,25 @@ export function buildBrief(b: BriefState, c: BriefContext): BriefSection[] {
   });
 
   // ---------- Communications ----------
+  const fq = c.freq ? freqSummary(c.freq) : [];
   sections.push({
     id: 'comms',
     title: 'Communications',
-    rules: ['OG-1', 'POL-V2a2', 'CoW-22'],
+    rules: ['OG-1', 'POL-V2a2', 'CoW-22', 'NWCG-AirGuard'],
     items: [
       boolItem(b, 'dispatch', emergency || ignition ? 'Dispatch and the IC / Burn Boss contacted' : 'Dispatch contacted', 'dispatch'),
       boolItem(b, 'aerialSup', 'Aerial supervision contacted, or none assigned', 'aerialSup', { optional: !(emergency || ignition) }),
-      textItem(b, 'frequencies', 'Radio frequencies (dispatch, tactical, air-to-ground)', 'frequencies', { placeholder: 'e.g. Tac 2, A/G 122.925' }),
+      textItem(b, 'agPrimary', 'Air-to-ground channel the UAS team monitors (primary)', 'agPrimary', {
+        optional: !emergency,
+        placeholder: 'e.g. A/G 15 167.525',
+        detail: emergency ? 'Assigned by the IC (resource order, IAP / ICS-205). Tell dispatch which channel you will monitor.' : undefined,
+      }),
+      textItem(b, 'agSecondary', 'Air-to-ground channel (secondary)', 'agSecondary', { optional: true, placeholder: 'e.g. A/G 71 168.675' }),
+      textItem(b, 'frequencies', 'Dispatch, command and ground tactical channels', 'frequencies', { placeholder: 'e.g. Tac 2, Command A' }),
+      {
+        ...boolItem(b, 'radiosSet', 'Radios set to monitor the aviation frequencies near the area', 'radiosSet'),
+        detail: fq.length ? `${fq.join('; ')}. Full list on the Checks tab.` : c.freq?.missing ?? 'Frequency list not loaded. Run the checks.',
+      },
       boolItem(b, 'contacts', 'Contacts at hand: Dispatch, ATC, ARTCC (CoW 29 fly-away calls)', 'contacts'),
     ],
   });
