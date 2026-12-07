@@ -1,6 +1,6 @@
 # Authorization check: interpretations for UAS program review
 
-The app's authorization check (`src/checks/authorization.ts`) applies the documents below. Where they leave room for more than one reading, the app uses the reading listed here. James Wood accepted these readings for development on Dec 6, 2026. They still need review by the FFS UAS program administrator, so treat them as provisional until then.
+The app's authorization check (`src/checks/authorization.ts`) applies the documents below. Where they leave room for more than one reading, the app uses the reading listed here. James accepted these readings for development on Dec 6, 2026. They still need review by the FFS UAS program administrator, so treat them as provisional until then.
 
 **Documents:** Blanket Public Agency sUAS COA 2026-ESA-19059 (COA); 14 CFR 91.113 Certificate of Waiver 91.113-2025-00043 (CoW); FFS UAS Policy and Procedures (POL); 14 CFR Part 107.
 
