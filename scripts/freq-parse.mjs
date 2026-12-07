@@ -109,7 +109,7 @@ export function buildFrequencies({ frq, awos = [] }, box = FREQ_COVERAGE) {
     const row = [
       f,
       viaRcag ? 'CENTER' : use,
-      own ? tc || ac : viaRcag ? '' : ac || tc,
+      viaRcag ? '' : /APCH|DEP|CLASS|TRSA/.test(use) || !own ? ac || tc : tc || ac,
       String(r.SECTORIZATION ?? '').trim(),
       own ? '' : viaRcag ? String(r.ARTCC_OR_FSS_ID ?? '').trim() : String(r.FACILITY ?? '').trim(),
       /APT REMARK|GCO/.test(use) ? String(r.REMARK ?? '').trim().slice(0, 160) : viaRcag ? `${title(r.FAC_NAME)} remote site` : '',

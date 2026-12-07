@@ -57,6 +57,8 @@ export interface FreqInput {
 
 /** List traffic frequencies for airports and heliports at least this far out, NM. */
 export const AIRPORT_MIN_NM = 10;
+/** With nothing inside the airport radius, name the nearest two within this distance, NM. */
+export const AIRPORT_FALLBACK_NM = 25;
 /** Most airports listed. */
 export const AIRPORT_MAX = 8;
 /** Look this far for an approach control or center frequency, NM. */
@@ -180,10 +182,10 @@ function atcItems(s: FreqSite): { item: FreqItem; primary: boolean }[] {
   const out: { item: FreqItem; primary: boolean }[] = [];
   for (const r of s.f) {
     const use = useOf(r);
-    if (!/APCH|DEP|CLASS [BC]|TRSA|CENTER/.test(use) || !r[4]) continue;
+    if (!/APCH|DEP|CLASS [BC]|TRSA|CENTER/.test(use)) continue;
     const primary = /APCH\/P|CENTER/.test(use);
-    const center = /^Z[A-Z]{2}$/.test(r[4]);
-    const name = center ? `${ARTCC_NAME[r[4]] ?? r[4]} Center` : atcName(r[2] || r[4], 'approach');
+    const center = /^Z[A-Z]{2}$/.test(r[4] ?? '');
+    const name = center ? `${ARTCC_NAME[r[4]!] ?? r[4]} Center` : atcName(r[2] || r[4] || s.id, 'approach');
     const sect = r[3] ? (/^(LOW|HIGH|LOW\/HIGH|ULTRA-HIGH)$/.test(r[3]) ? '' : r[3]) : '';
     out.push({
       item: {
@@ -211,15 +213,20 @@ export function frequencyPlan(x: FreqInput, data: FreqFile | null): FreqPlan {
 
     // ---- Airports, heliports and strips ----
     const radius = Math.max(x.deconflictNm, AIRPORT_MIN_NM);
-    const sites = near(data.sites, radius).filter(({ s }) => s.f.some((r) => !r[4]));
-    const shown = sites.slice(0, AIRPORT_MAX);
+    const withOwn = (list: { s: FreqSite; m: number }[]) => list.filter(({ s }) => s.f.some((r) => !r[4]));
+    const sites = withOwn(near(data.sites, radius));
+    // Nothing close: still name the nearest two fields, where traffic in the area is likely headed.
+    const fallback = sites.length ? [] : withOwn(near(data.sites, AIRPORT_FALLBACK_NM)).slice(0, 2);
+    const shown = sites.length ? sites.slice(0, AIRPORT_MAX) : fallback;
     const airportList = shown.flatMap(({ s, m }) => airportItems(s, mToNm(m), where(s, x.center, m)));
     groups.push({
       id: 'airports',
       title: 'Airports and heliports nearby',
       note: sites.length
         ? `Within ${radius} NM of the buffered area${sites.length > shown.length ? `, nearest ${shown.length} of ${sites.length}` : ''}. Monitor the CTAF or tower of the closest fields to hear traffic heading your way.`
-        : `No airports or heliports with published frequencies within ${radius} NM.`,
+        : fallback.length
+          ? `No airports or heliports with published frequencies within ${radius} NM. Nearest beyond that, for reference.`
+          : `No airports or heliports with published frequencies within ${AIRPORT_FALLBACK_NM} NM.`,
       items: airportList,
     });
 
@@ -242,8 +249,10 @@ export function frequencyPlan(x: FreqInput, data: FreqFile | null): FreqPlan {
       .map((v) => ({ ...v, low: v.s.f.filter(([, sect]) => /LOW/.test(sect)).map(([f]) => f) }))
       .filter((v) => v.low.length)
       .slice(0, 2);
+    let centers = 0;
     for (const { s, m, low } of rcag) {
       for (const f of low.slice(0, 2)) {
+        if (centers >= 3) break;
         const k = `${ARTCC_NAME[s.artcc] ?? s.artcc} Center|${f}`;
         if (seen.has(k)) continue;
         seen.add(k);
@@ -254,6 +263,7 @@ export function frequencyPlan(x: FreqInput, data: FreqFile | null): FreqPlan {
           detail: `${s.name} remote site, ${where(s, x.center, m)}. Low-altitude sector.`,
           distNm: mToNm(m),
         });
+        centers++;
       }
     }
     groups.push({
