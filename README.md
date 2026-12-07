@@ -29,7 +29,7 @@ The MVP has four sections, built in this order:
 | A | **Airspace and hazards** | Draw the flight area (circle, polygon or route corridor) with a SORA-style buffer and KML export; airspace class, UAS Facility Map ceilings, MTRs drawn at their published widths, special use airspace, TFRs including wildfire TFRs, COA airport and heliport standoff rings, nearby airports and strips, obstacles within 1 SM | Built; awaiting field test with live FAA data |
 | B | **Authorization check** | From area, altitude, VLOS or BVLOS, day or night and mission type: Part 107, COA, CoW, COA + CoW, or SGI / ATO COA needed. Crew and trainee rules, NOTAM requirement and 24 to 72 hour filing window, authorization expiry warnings | Built; awaiting review |
 | C | **Weather** | METAR/TAF and point forecast, wind and gusts at altitude, density altitude, visibility and cloud minimums, sunrise, sunset and twilight with night rules, smoke | Built; awaiting review |
-| D | **Pre-flight brief and risk assessment** | Guided brief (Big 3, mission, communications, safety), CoW 1-mile hazard checklist, 12-hazard risk assessment with residual risk and approval level | Planned |
+| D | **Pre-flight brief and risk assessment** | Guided brief (Big 3, mission, communications, safety), CoW 1-mile hazard checklist, aerial ignition and landowner items, 12-hazard risk assessment with separate air, ground and operational ratings, residual risk and approval level, crew acknowledgment, shareable brief | Built; awaiting review |
 
 Later phases, after the MVP: NOTAM helper, chain-of-command notifications, aerial ignition sphere calculator, battery planner, lost-link and emergency plan, crew currency and aircraft records (fed from Nova once FFS moves logging there in January 2027), and post-flight logging. The app supports Nova; it does not replace it.
 
@@ -42,6 +42,8 @@ The full scope and requirements are in the project's scope document (v0.8).
 - **Authorization check (section B):** `src/checks/authorization.ts` takes the mission and crew entered on the Area tab (mission type, VLOS/ELOS/BVLOS, day/twilight/night, closeness to a structure, pilot or trainee, VO, planned start, NOTAM number) plus the airspace results, and reports which path covers the flight: the COA, the CoW, COA + CoW, or Part 107, or that an ATO COA or SGI is needed. With "Pick for me" it recommends COA, then CoW, then Part 107. It applies the FFS NOTAM rule (required for every COA or CoW flight, optional under Part 107) with the COA C.1 filing window and the C.4 first-responder exception. Where the documents leave room for more than one reading, the reading used is listed in [docs/authorization-interpretations.md](docs/authorization-interpretations.md) for UAS program review.
 
 - **Weather check (section C):** `src/checks/weather.ts` runs with the airspace check and judges the planned window (planned start, or now, plus a duration) against the COA and CoW minimums and the aircraft's limits: surface wind and gusts, wind at the planned altitude, visibility and cloud clearance (3 SM, 500 ft below clouds), rain, thunderstorms and NWS advisories, smoke and haze, temperature and density altitude, and sunrise, sunset, civil twilight and sunset + 30 with the night rules. Sun times are computed on the device, and Light set to "From planned time" feeds the authorization check. Aircraft limits come from an editable profile on the Area tab, prefilled from manufacturer specs (FFS has not set fleet limits yet). Thresholds and readings are listed in [docs/weather-interpretations.md](docs/weather-interpretations.md).
+
+- **Pre-flight brief and risk assessment (section D):** the Brief tab pulls in the authorization, weather and airspace results and walks the crew through the OG section 1 brief, the CoW 28 1-mile hazard checklist, aerial ignition items (POL VI.1) and the landowner reminder (POL V.1.e). The 12-hazard risk assessment suggests a starting score for each hazard from the checks; the pilot confirms each one, picks mitigations and rescores. Air, ground and operational risk are rated separately (SORA idea), and the highest residual risk sets who accepts it. Crew acknowledgments are recorded with times and go stale if the plan or a score changes. The brief can be shared as text or downloaded as an HTML file, and the KML export now includes a route's centerline and waypoints. Readings are listed in [docs/brief-risk-interpretations.md](docs/brief-risk-interpretations.md).
 
 ## Data sources
 
@@ -104,6 +106,7 @@ src/rules/provisions.ts   COA, CoW and policy text behind each check ("Why?" but
 src/geo/                  shapes, SORA-style buffer, MTR corridors, KML export
 src/data/                 FAA data loading, offline pack, TFRs, elevation
 src/checks/               one pure function per check; evaluate() runs them all
+src/brief/                pre-flight brief and risk assessment (pure)
 src/ui/, src/main.ts      map and screens
 test/                     unit tests
 ```

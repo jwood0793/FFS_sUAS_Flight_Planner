@@ -7,6 +7,8 @@ export interface KmlInput {
   buffered: Area;
   notamCircle?: { center: LonLat; radiusM: number };
   lrz: { name: string; at: LonLat }[];
+  /** Route centerline waypoints, for a route corridor. */
+  route?: LonLat[];
   altitudeFt: number;
   description?: string;
 }
@@ -50,6 +52,12 @@ export function toKml(input: KmlInput): string {
       )}</description>${polygonKml(circle as Area)}</Placemark>`,
     );
   }
+  if (input.route && input.route.length >= 2) {
+    placemarks.push(
+      `<Placemark><name>Route centerline</name><styleUrl>#route</styleUrl><LineString><tessellate>1</tessellate><coordinates>${input.route.map(coord).join(' ')}</coordinates></LineString></Placemark>`,
+    );
+    input.route.forEach((w, i) => placemarks.push(`<Placemark><name>WP ${i + 1}</name><Point><coordinates>${coord(w)}</coordinates></Point></Placemark>`));
+  }
   for (const p of input.lrz) {
     placemarks.push(`<Placemark><name>${esc(p.name)}</name><Point><coordinates>${coord(p.at)}</coordinates></Point></Placemark>`);
   }
@@ -60,6 +68,7 @@ export function toKml(input: KmlInput): string {
 ${input.description ? `<description>${esc(input.description)}</description>` : ''}
 <Style id="fg"><LineStyle><color>ff0000ff</color><width>3</width></LineStyle><PolyStyle><color>400000ff</color></PolyStyle></Style>
 <Style id="buf"><LineStyle><color>ff00a5ff</color><width>2</width></LineStyle><PolyStyle><color>2000a5ff</color></PolyStyle></Style>
+<Style id="route"><LineStyle><color>ffffffff</color><width>2</width></LineStyle></Style>
 <Style id="notam"><LineStyle><color>ffff00ff</color><width>2</width></LineStyle><PolyStyle><fill>0</fill></PolyStyle></Style>
 ${placemarks.join('\n')}
 </Document>

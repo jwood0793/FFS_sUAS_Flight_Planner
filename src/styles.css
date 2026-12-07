@@ -142,3 +142,35 @@ table.data td, table.data th { border-bottom: 1px solid var(--line); padding: 6p
 .disclaimer { font-size: 13px; color: var(--muted); margin-top: 16px; }
 a { color: var(--brand-2); }
 @media (prefers-color-scheme: dark) { a { color: #7fd39b; } }
+
+/* ---------- Brief tab (scope section D) ---------- */
+.brief-items { list-style: none; padding: 0; margin: 10px 0 0; }
+.brief-item { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; border-top: 1px solid var(--line); }
+.brief-item:first-child { border-top: 0; }
+.brief-item > .chip { min-width: 64px; text-align: center; margin-top: 4px; }
+.item-body { flex: 1; min-width: 0; }
+.item-body .detail, .hz-body .detail { color: var(--muted); font-size: 14px; margin-top: 4px; }
+.item-label { font-size: 15px; }
+label.check { display: flex; gap: 10px; align-items: flex-start; font-size: 15px; padding: 6px 0; min-height: 36px; cursor: pointer; }
+label.check input { width: 22px; height: 22px; flex: none; margin: 0; accent-color: var(--brand-2); }
+label.check.strong { font-weight: 700; margin-top: 8px; }
+label.field textarea {
+  font: inherit; font-size: 16px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line);
+  background: var(--bg); color: var(--text); width: 100%; min-width: 0; resize: vertical;
+}
+.reasons { margin: 4px 0 10px; padding-left: 18px; font-size: 14px; color: var(--muted); }
+.mitigations { margin: 10px 0; }
+.sub { font-size: 13px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.03em; margin-bottom: 4px; }
+p.warn { color: var(--caution); font-weight: 600; font-size: 14px; margin: 6px 0; }
+.groups { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 10px 0; }
+.grp { border: 1px solid var(--line); border-radius: 10px; padding: 6px 8px; background: var(--panel); }
+table.matrix { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 8px; }
+table.matrix th, table.matrix td { border: 1px solid var(--line); padding: 4px; text-align: center; }
+table.matrix th:first-child { text-align: left; }
+.m-low { background: var(--clear-bg); color: var(--clear); }
+.m-medium { background: var(--caution-bg); color: var(--caution); }
+.m-high { background: var(--stop-bg); color: var(--stop); }
+.m-extreme { background: var(--stop); color: #fff; font-weight: 700; }
+ul.acks { padding-left: 18px; font-size: 15px; }
+ul.acks li { margin: 4px 0; }
+@media (max-width: 420px) { .groups { grid-template-columns: repeat(2, 1fr); } }

@@ -10,6 +10,7 @@ import type { DatasetId } from './data/sources';
 import type { Los, Light, Mission, NearStructure, PathChoice, AuthInput } from './checks/authorization';
 import { DEFAULT_AIRCRAFT, type AircraftLimits } from './weather/aircraft';
 import { windowLight } from './weather/sun';
+import { DEFAULT_BRIEF, type BriefState } from './brief/brief';
 
 export interface Plan {
   name: string;
@@ -36,6 +37,8 @@ export interface Plan {
   aircraft: AircraftLimits;
   notamNumber: string;
   authChoice: PathChoice;
+  /** Pre-flight brief and risk assessment (scope section D). */
+  brief: BriefState;
 }
 
 export const DEFAULT_PLAN: Plan = {
@@ -59,6 +62,7 @@ export const DEFAULT_PLAN: Plan = {
   aircraft: { ...DEFAULT_AIRCRAFT },
   notamNumber: '',
   authChoice: 'auto',
+  brief: structuredClone(DEFAULT_BRIEF),
 };
 
 /** Planned start (or now, if not set) and end of the flight window. */
