@@ -16,9 +16,9 @@
 import { gzipSync, gunzipSync } from 'node:zlib';
 
 export const POP_MAGIC = 'FFSPOP1\n';
-/** Grid over Florida: [west, south, east, north], cell size in degrees (about 445 m north-south, 390 to 405 m east-west). */
-export const POP_GRID = { west: -87.7, south: 24.4, east: -79.9, north: 31.05, cellDeg: 0.004 };
-export const POP_VERSION = 'census2020-tabblock20-grid0.004-v1';
+/** Grid over Florida: [west, south, east, north], cell size in degrees (about 220 m north-south, 190 to 200 m east-west; SORA 2.5 guidance suggests about 200 m cells for low flights). */
+export const POP_GRID = { west: -87.7, south: 24.4, east: -79.9, north: 31.05, cellDeg: 0.002 };
+export const POP_VERSION = 'census2020-tabblock20-grid0.002-v1';
 const M_PER_DEG = 111320;
 const MIN_DENSITY = 0.05;
 const STEPS_PER_DECADE = 32;

@@ -580,7 +580,7 @@ const list: Provision[] = [
     doc: 'SORA',
     ref: 'JARUS SORA 2.5 intrinsic ground risk; FFS scope D6',
     title: 'Population density under the area',
-    text: 'SORA 2.5 rates ground risk from the highest population density anywhere in the flight area plus its ground risk buffer, in bands of under 5, 50, 500, 5,000 and 50,000 people per km². The app reads 2020 Census block counts, spread over a grid of about 400 m cells, and suggests a ground type from the highest cell in the buffered area: under 5 per km² = no people or roads; under 500 = a few people or roads; 500 and up = people, busy roads or buildings. Census counts residents at home, so roads, work sites, campgrounds, events and growth since 2020 are not in it. The pilot confirms what is actually there.',
+    text: 'SORA 2.5 rates ground risk from the highest population density anywhere in the flight area plus its ground risk buffer, in bands of under 5, 50, 500, 5,000 and 50,000 people per km². The app reads 2020 Census block counts, spread over a grid of about 200 m cells, and suggests a ground type from the highest cell in the buffered area: under 5 per km² = no people or roads; under 500 = a few people or roads; 500 and up = people, busy roads or buildings. Census counts residents at home, so roads, work sites, campgrounds, events and growth since 2020 are not in it. The pilot confirms what is actually there.',
   },
   {
     id: 'SORA-groups',
