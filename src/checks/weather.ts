@@ -662,7 +662,9 @@ export function checkSmoke(ctx: WeatherContext, data: WeatherData): CheckResult 
     summary:
       status === 'clear'
         ? 'No significant smoke forecast. Smoke from the burn or fire you are flying is not in the forecast.'
-        : 'Smoke or haze may cut visibility. Confirm 3 SM and that you can keep the aircraft in sight.',
+        : status === 'unknown'
+          ? 'No smoke forecast for the planned time. Judge smoke and visibility on site.'
+          : 'Smoke or haze may cut visibility. Confirm 3 SM and that you can keep the aircraft in sight.',
     findings,
     dataNote: 'NOAA NWS NDGD surface smoke forecast (about 6 km grid, issued daily). It models smoke from fires detected by satellite, so it misses new fires and the burn you are flying.',
   };
