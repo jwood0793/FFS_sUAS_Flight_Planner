@@ -15,6 +15,7 @@ import { ftToM, mToFt, mphToMs, fmtNm, mToNm, nmToM } from './geo/units';
 import { PROVISIONS, AUTHORIZATIONS } from './rules/provisions';
 import { downloadPack, packSummary, clearPack } from './data/store';
 import { DATASETS } from './data/sources';
+import { plainError } from './data/errors';
 import { effectiveEnd } from './data/arcgis';
 import type { CheckResult } from './checks/types';
 import { briefModel, renderBriefTab, readyChip, type BriefModel, type PopulationInput } from './ui/briefView';
@@ -84,10 +85,44 @@ let coordText = plan.mark?.text ?? '';
 function showTab(name: string) {
   document.querySelectorAll<HTMLButtonElement>('.tabs button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === name)));
   for (const t of ['area', 'checks', 'brief', 'data']) $(`#tab-${t}`).classList.toggle('hidden', t !== name);
+  $('#area-actions').classList.toggle('hidden', name !== 'area');
   if (name === 'data') renderData();
   if (name === 'brief') renderBrief();
 }
 document.querySelectorAll<HTMLButtonElement>('.tabs button').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab!)));
+
+// ---------- Map size (phones and upright tablets) ----------
+type MapSize = 'half' | 'small' | 'off';
+const MAP_SIZE_KEY = 'ffs-map-size';
+let mapSize: MapSize = (() => {
+  try {
+    const v = localStorage.getItem(MAP_SIZE_KEY);
+    return v === 'small' || v === 'off' ? v : 'half';
+  } catch {
+    return 'half';
+  }
+})();
+function applyMapSize(size: MapSize) {
+  mapSize = size;
+  document.body.classList.toggle('map-small', size === 'small');
+  document.body.classList.toggle('map-off', size === 'off');
+  const btn = $('#map-size');
+  btn.textContent = { half: 'Map: half', small: 'Map: small', off: 'Map: off' }[size];
+  btn.setAttribute('aria-label', `Map size: ${size}. Tap to change.`);
+  try {
+    localStorage.setItem(MAP_SIZE_KEY, size);
+  } catch {
+    /* storage unavailable */
+  }
+  // Leaflet needs to measure the new size once the layout has settled.
+  requestAnimationFrame(() => mapView?.map.invalidateSize());
+}
+$('#map-size').addEventListener('click', () => applyMapSize(({ half: 'small', small: 'off', off: 'half' } as const)[mapSize]));
+applyMapSize(mapSize);
+/** Drawing or centering needs the map, so bring it back if it was hidden. */
+function needMap() {
+  if (mapSize === 'off') applyMapSize('half');
+}
 
 // ---------- Network status ----------
 function renderNet() {
@@ -194,16 +229,16 @@ function renderArea() {
       ${plan.shape ? '<button class="btn" id="clear">Clear area</button>' : ''}
     </div>
 
-    <h2>Flight profile</h2>
+    ${fold('profile', 'Flight profile', `${plan.altitudeFt} ft AGL · ${Math.round((plan.speedMs * 3600) / 1609.344)} mph · search ${plan.deconflictNm} NM`, `
     <div class="grid2">
       <label class="field">Max altitude (ft AGL)<input id="alt" type="number" inputmode="numeric" min="0" max="1000" step="10" value="${plan.altitudeFt}" /></label>
       <label class="field">Max ground speed (mph)<input id="speed" type="number" inputmode="numeric" min="1" max="100" step="1" value="${Math.round((plan.speedMs * 3600) / 1609.344)}" /></label>
       <label class="field">Contingency margin (ft, blank = auto)<input id="cv" type="number" inputmode="numeric" min="0" step="10" value="${plan.contingencyOverrideM != null ? Math.round(mToFt(plan.contingencyOverrideM)) : ''}" /></label>
       <label class="field">Ground-risk buffer (ft, blank = auto)<input id="grb" type="number" inputmode="numeric" min="0" step="10" value="${plan.groundRiskOverrideM != null ? Math.round(mToFt(plan.groundRiskOverrideM)) : ''}" /></label>
       <label class="field">Crewed aircraft search (NM)<input id="decon" type="number" inputmode="decimal" min="1" max="15" step="1" value="${plan.deconflictNm}" /></label>
-    </div>
+    </div>`)}
 
-    <h2>Aircraft limits <button class="why" data-rules="MFR-limits">Why?</button></h2>
+    ${fold('aircraft', 'Aircraft limits <button class="why" data-rules="MFR-limits">Why?</button>', `${esc(plan.aircraft.name)} · wind ${plan.aircraft.maxWindMph} mph`, `
     <div class="grid2">
       ${select('aircraft', 'Aircraft', plan.aircraft.id, [...AIRCRAFT_PRESETS.map((a) => [a.id, a.name] as [string, string]), ...(preset(plan.aircraft.id) ? [] : [[plan.aircraft.id, `${plan.aircraft.name} (edited)`] as [string, string]])])}
       <label class="field">Max wind or gust (mph)<input id="ac-wind" type="number" inputmode="decimal" min="5" max="80" step="0.1" value="${plan.aircraft.maxWindMph}" /></label>
@@ -212,9 +247,9 @@ function renderArea() {
       <label class="field">Max density altitude (ft)<input id="ac-da" type="number" inputmode="numeric" min="1000" max="40000" step="100" value="${plan.aircraft.maxDensityAltFt}" /></label>
       ${select('ac-ip', 'Water resistance', plan.aircraft.ipRating ? 'yes' : 'no', [['no', 'None'], ['yes', plan.aircraft.ipRating || 'Rated (e.g. IP55)']])}
     </div>
-    <p class="hint">${esc(plan.aircraft.source)}</p>
+    <p class="hint">${esc(plan.aircraft.source)}</p>`)}
 
-    <h2>Mission and crew <button class="why" data-rules="POL-I3a,POL-V1k,POL-V1l,FFS-NOTAM">Why?</button></h2>
+    ${fold('mission', 'Mission and crew <button class="why" data-rules="POL-I3a,POL-V1k,POL-V1l,FFS-NOTAM">Why?</button>', `${esc(MISSION_LABEL[plan.mission])} · ${plan.los} · ${esc(AUTH_CHOICE_LABEL[plan.authChoice])}`, `
     <div class="grid2">
       ${select('mission', 'Mission type', plan.mission, [['routine', 'Routine'], ['emergency', 'Emergency response'], ['training', 'Training'], ['ignition', 'Aerial ignition']])}
       ${select('los', 'Line of sight', plan.los, [['VLOS', 'VLOS'], ['ELOS', 'ELOS (VO keeps sight)'], ['BVLOS', 'BVLOS']])}
@@ -227,8 +262,8 @@ function renderArea() {
       <label class="field">Planned duration (min)<input id="duration" type="number" inputmode="numeric" min="5" max="1440" step="5" value="${plan.durationMin}" /></label>
       ${select('choice', 'Authorization', plan.authChoice, [['auto', 'Pick for me'], ['coa', 'COA'], ['cow', 'CoW'], ['coa+cow', 'COA + CoW'], ['part107', 'Part 107']])}
       <label class="field">NOTAM number, once filed<input id="notam-no" type="text" placeholder="e.g. 12/345" value="${esc(plan.notamNumber)}" /></label>
-    </div>
-    <h2>Crewed aircraft <button class="why" data-rules="POL-V1f,POL-V1j,PMS515-FTA,CoW-34">Why?</button></h2>
+    </div>`)}
+    ${fold('crewed', 'Crewed aircraft <button class="why" data-rules="POL-V1f,POL-V1j,PMS515-FTA,CoW-34">Why?</button>', plan.crewed.onScene ? esc(ON_SCENE_LABEL[plan.crewed.onScene]) : 'Not asked yet', `
     <div class="grid2">
       ${select('c-onscene', 'Crewed aircraft working the area', plan.crewed.onScene, [['', 'Not asked yet'], ...(Object.entries(ON_SCENE_LABEL) as [string, string][])])}
       ${select('c-decon', 'Airspace deconflicted by IC or designee', plan.crewed.deconflicted ? 'yes' : 'no', [['no', 'No'], ['yes', 'Yes']])}
@@ -237,25 +272,33 @@ function renderArea() {
       ${plan.mission === 'ignition' ? select('c-burnout', 'Ignition type', plan.crewed.burnout ? 'yes' : 'no', [['no', 'Prescribed burn'], ['yes', 'Burnout on a wildfire']]) : ''}
       ${select('c-uas', 'Another UAS flying nearby', plan.crewed.otherUas, [['', 'Not asked yet'], ['no', 'No'], ['yes', 'Yes']])}
     </div>
-    <p class="hint">${plan.crewed.helo.length ? `${plan.crewed.helo.length} Helo pin${plan.crewed.helo.length === 1 ? '' : 's'} on the map.` : 'Use Helo pin above to mark where helicopters work.'} Ask Dispatch, the IC or Air Ops what is flying before you launch.</p>
+    <p class="hint">${plan.crewed.helo.length ? `${plan.crewed.helo.length} Helo pin${plan.crewed.helo.length === 1 ? '' : 's'} on the map.` : 'Use Helo pin above to mark where helicopters work.'} Ask Dispatch, the IC or Air Ops what is flying before you launch.</p>`)}
     ${
       geo
-        ? `<h2>Buffered operating area <button class="why" data-rules="SORA-buffer,COA-I1b">Why?</button></h2>
-           <dl class="kv">${bufLines}</dl>
-           <h2>NOTAM shape <button class="why" data-rules="COA-C2">Why?</button></h2>
-           <dl class="kv">${notam}</dl>`
+        ? fold('buffer', 'Buffered operating area <button class="why" data-rules="SORA-buffer,COA-I1b">Why?</button>', `${Math.round(mToFt(geo.buffer.totalM))} ft total`, `<dl class="kv">${bufLines}</dl>`) +
+          fold('notam', 'NOTAM shape <button class="why" data-rules="COA-C2">Why?</button>', `${(Math.ceil(mToNm(geo.notam.radiusM) * 10) / 10).toFixed(1)} NM radius`, `<dl class="kv">${notam}</dl>`)
         : ''
     }
-    <div class="row" style="margin-top:16px">
-      <button class="btn primary wide" id="run" ${geo ? '' : 'disabled'}>${running ? 'Checking…' : 'Run checks'}</button>
-      <button class="btn wide" id="kml" ${geo ? '' : 'disabled'}>Export KML</button>
-    </div>
   `;
+  $('#area-actions').innerHTML = `
+    <button class="btn primary" id="run" ${geo && !running ? '' : 'disabled'}>${running ? 'Checking…' : geo ? 'Run checks' : 'Draw an area to run checks'}</button>
+    <button class="btn" id="kml" ${geo ? '' : 'disabled'}>KML</button>`;
+  $('#tab-area').querySelectorAll<HTMLDetailsElement>('details.fold').forEach((d) =>
+    d.addEventListener('toggle', () => {
+      folds[d.dataset.fold!] = d.open;
+      try {
+        localStorage.setItem(FOLD_KEY, JSON.stringify(folds));
+      } catch {
+        /* storage unavailable */
+      }
+    }),
+  );
 
   document.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach((btn) =>
     btn.addEventListener('click', () => setMode(btn.dataset.mode as DrawMode)),
   );
   $('#locate').addEventListener('click', async () => {
+    needMap();
     try {
       const at = await mapView.locate();
       if (mapView.mode === 'circle') handleTap(at);
@@ -275,6 +318,7 @@ function renderArea() {
     coordError = null;
     coordNote = `Read as ${r.format === 'DD' ? 'decimal degrees' : r.format === 'DDM' ? 'degrees and decimal minutes' : 'degrees, minutes and seconds'}${r.assumedWest ? '; longitude taken as West' : ''}. Check it before you fly.`;
     plan.mark = { at: r.at, text };
+    needMap();
     mapView.setMark(r.at, 'Entered point', true);
     if (mapView.mode === 'circle') handleTap(r.at);
     else {
@@ -298,7 +342,10 @@ function renderArea() {
     recompute(true);
     renderArea();
   });
-  document.getElementById('mark-center')?.addEventListener('click', () => plan.mark && mapView.setMark(plan.mark.at, 'Entered point', true));
+  document.getElementById('mark-center')?.addEventListener('click', () => {
+    needMap();
+    if (plan.mark) mapView.setMark(plan.mark.at, 'Entered point', true);
+  });
   document.getElementById('mark-clear')?.addEventListener('click', () => {
     plan.mark = null;
     coordNote = '';
@@ -352,7 +399,7 @@ function renderArea() {
   onNum('#decon', (v) => (plan.deconflictNm = Math.min(15, Math.max(1, Number(v) || 5))));
   // Mission and crew fields change only the authorization check, so the
   // airspace results stay and the Checks tab re-renders.
-  const onMission = (id: string, apply: (v: string) => void, rerender = false) =>
+  const onMission = (id: string, apply: (v: string) => void, rerender = true) =>
     $(id).addEventListener('change', (e) => {
       apply((e.target as HTMLInputElement).value);
       savePlan();
@@ -401,6 +448,28 @@ function renderArea() {
   bindWhy($('#tab-area'));
 }
 
+// Foldable Area tab sections. The tab re-renders on every change, so the
+// open/closed state lives here (and in storage) rather than in the DOM.
+const FOLD_KEY = 'ffs-area-folds';
+const FOLD_DEFAULT: Record<string, boolean> = { profile: false, aircraft: false, mission: true, crewed: true, buffer: false, notam: false };
+const folds: Record<string, boolean> = (() => {
+  try {
+    return { ...FOLD_DEFAULT, ...JSON.parse(localStorage.getItem(FOLD_KEY) ?? '{}') };
+  } catch {
+    return { ...FOLD_DEFAULT };
+  }
+})();
+const MISSION_LABEL: Record<Plan['mission'], string> = { routine: 'Routine', emergency: 'Emergency response', training: 'Training', ignition: 'Aerial ignition' };
+const AUTH_CHOICE_LABEL: Record<Plan['authChoice'], string> = { auto: 'Authorization: pick for me', coa: 'COA', cow: 'CoW', 'coa+cow': 'COA + CoW', part107: 'Part 107' };
+
+/** A section whose heading folds it away and shows a one-line summary when closed. */
+function fold(id: string, titleHtml: string, summaryHtml: string, body: string): string {
+  return `<details class="fold" data-fold="${id}" ${folds[id] ? 'open' : ''}>
+    <summary><h2>${titleHtml}</h2><span class="fold-sum">${summaryHtml}</span></summary>
+    ${body}
+  </details>`;
+}
+
 function select(id: string, label: string, value: string, options: [string, string][]): string {
   return `<label class="field">${esc(label)}<select id="${id}">${options
     .map(([v, t]) => `<option value="${esc(v)}" ${v === value ? 'selected' : ''}>${esc(t)}</option>`)
@@ -413,6 +482,7 @@ function alertHint(msg: string) {
 }
 
 function setMode(mode: DrawMode) {
+  needMap();
   mapView.setCursor(mapView.mode === mode ? 'none' : mode);
   draftPts = [];
   draftKind = mapView.mode === 'polygon' || mapView.mode === 'corridor' ? mapView.mode : null;
@@ -491,7 +561,7 @@ async function run() {
     prefillAltimeter();
     mapView.drawReport(result.report);
   } catch (e) {
-    $('#tab-checks').innerHTML = `<div class="banner unknown">Check failed: ${esc((e as Error).message)}</div>`;
+    $('#tab-checks').innerHTML = `<div class="banner unknown">Check failed: ${esc(plainError(e))}</div>`;
     result = null;
   } finally {
     running = null;
@@ -505,6 +575,7 @@ function renderChecks() {
   const chip = $('#overall-chip');
   if (!result) {
     chip.classList.add('hidden');
+    updateFreshness();
     if (!running) $('#tab-checks').innerHTML = '<p class="hint">Draw a flight area and tap Run checks.</p>';
     return;
   }
@@ -531,25 +602,69 @@ function renderChecks() {
   const tz = weather?.grid?.timeZone ?? undefined;
   const wxCards = wr ? wr.checks.map((c, i) => card(c, i, 'w')).join('') : '';
   const fp = currentFreq();
+  // Everything that is not Clear, worst first, so the pilot sees the problems
+  // without scrolling. Tapping one jumps to its card and opens it.
+  type Item = { c: CheckResult; g: 'a' | 'r' | 'w' | 'c'; i: number; sec: string };
+  const items: Item[] = [
+    ...auth.checks.map((c, i) => ({ c, g: 'a' as const, i, sec: 'auth' })),
+    ...(wr ? wr.checks.map((c, i) => ({ c, g: 'w' as const, i, sec: 'wx' })) : []),
+    ...(cr ? [{ c: cr, g: 'c' as const, i: 0, sec: 'crewed' }] : []),
+    ...r.checks.map((c, i) => ({ c, g: 'r' as const, i, sec: 'airspace' })),
+  ];
+  const rank = { stop: 0, caution: 1, unknown: 2, clear: 3 } as const;
+  const issues = items.filter((x) => x.c.status !== 'clear').sort((a, b) => rank[a.c.status] - rank[b.c.status]);
+  const count = (sec: string) => issues.filter((x) => x.sec === sec).length;
+  const jump = (sec: string, label: string) => {
+    const n = count(sec);
+    return `<button class="jump-btn" data-jump="sec-${sec}">${esc(label)}${n ? ` <span class="jump-n">${n}</span>` : ''}</button>`;
+  };
+  const issueList = issues.length
+    ? `<h2 id="sec-issues">Needs attention (${issues.length})</h2>
+       <ul class="issues">${issues
+         .map(
+           (x) => `<li><button class="issue" data-card="card-${x.g}-${x.i}">
+             <span class="chip ${x.c.status}">${statusLabel(x.c, x.g)}</span>
+             <span class="issue-text"><strong>${esc(x.c.title)}</strong><span class="card-sum">${esc(x.c.summary)}</span></span>
+           </button></li>`,
+         )
+         .join('')}</ul>`
+    : '';
   $('#tab-checks').innerHTML = `
     <div class="banner ${overall}">${esc(headline)}</div>
+    ${freshnessHtml()}
+    <nav class="jump" aria-label="Jump to section">
+      ${jump('auth', 'Authorization')}${jump('wx', 'Weather')}${jump('crewed', 'Crewed')}${jump('airspace', 'Airspace')}<button class="jump-btn" data-jump="sec-freq">Frequencies</button>
+    </nav>
+    ${issueList}
     <p class="hint">Checked ${new Date(result.ranAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} on the buffered area, at ${plan.altitudeFt} ft AGL.
       Change the mission and crew on the Area tab; this page updates without re-running the airspace check.</p>
-    <h2>Authorization</h2>
+    <h2 id="sec-auth">Authorization</h2>
     ${authCards}
-    <h2>Weather <button class="btn small" id="wx-refresh" ${weatherLoading ? 'disabled' : ''}>${weatherLoading ? 'Refreshing…' : 'Refresh weather'}</button></h2>
-    <p class="hint">For ${win.startSet ? '' : 'now, '}${esc(win.start.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }))} ${esc(fmtTime(win.start, tz))} to ${esc(fmtTime(win.end, tz))}, ${esc(plan.aircraft.name)}.${weather ? ` Weather loaded ${esc(fmtTime(new Date(weather.fetchedAt), tz))}.` : ''}</p>
+    <h2 id="sec-wx">Weather <button class="btn small" id="wx-refresh" ${weatherLoading ? 'disabled' : ''}>${weatherLoading ? 'Refreshing…' : 'Refresh weather'}</button></h2>
+    <p class="hint">For ${win.startSet ? '' : 'now, '}${esc(win.start.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }))} ${esc(fmtTime(win.start, tz))} to ${esc(fmtTime(win.end, tz))}, ${esc(plan.aircraft.name)}.${weather ? ` Weather loaded ${esc(fmtTime(new Date(weather.fetchedAt), tz))}.` : ''} The altimeter and density altitude tool is on the Tools tab.</p>
     ${wxCards}
-    <h2>Altimeter <button class="why inline" data-rules="FAA-altimeter,CFR-107.51" aria-label="How the altimeter numbers are worked out">Why?</button></h2>
-    <div id="alt-tool"></div>
-    <h2>Crewed aircraft</h2>
+    <h2 id="sec-crewed">Crewed aircraft</h2>
     ${cr ? card(cr, 0, 'c') : ''}
-    <h2>Airspace and hazards</h2>
+    <h2 id="sec-airspace">Airspace and hazards</h2>
     ${cards}
-    <h2>Frequencies to monitor <button class="why inline" data-rules="OG-1,POL-V2a2,NWCG-AirGuard" aria-label="Rules behind the frequency list">Why?</button></h2>
+    <h2 id="sec-freq">Frequencies to monitor <button class="why inline" data-rules="OG-1,POL-V2a2,NWCG-AirGuard" aria-label="Rules behind the frequency list">Why?</button></h2>
     ${fp ? freqHtml(fp) : ''}
     <p class="disclaimer">This tool advises. The RPIC keeps final authority for the flight and must confirm airspace, TFRs and NOTAMs from official FAA sources before launch (POL III.2.a).</p>
   `;
+  const body = $('#tab-checks');
+  bindFreshness(body);
+  updateFreshness();
+  body.querySelectorAll<HTMLButtonElement>('[data-jump]').forEach((b) =>
+    b.addEventListener('click', () => document.getElementById(b.dataset.jump!)?.scrollIntoView({ behavior: 'smooth', block: 'start' })),
+  );
+  body.querySelectorAll<HTMLButtonElement>('[data-card]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const d = document.getElementById(b.dataset.card!) as HTMLDetailsElement | null;
+      if (!d) return;
+      d.open = true;
+      d.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }),
+  );
   bindWhy($('#tab-checks'));
   renderAltimeter();
   document.getElementById('wx-refresh')?.addEventListener('click', refreshWeather);
@@ -564,6 +679,74 @@ function renderChecks() {
     }),
   );
 }
+
+// ---------- Data age and offline cues ----------
+/** Checks older than this get a "run again" prompt (TFRs and weather move fast). */
+const STALE_MIN = 60;
+
+function ago(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const min = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+  if (min < 1) return 'just now';
+  if (min < 60) return `${min} min ago`;
+  const h = Math.floor(min / 60);
+  if (h < 48) return `${h} h ${min % 60 ? `${min % 60} min ` : ''}ago`;
+  return `${Math.round(h / 24)} days ago`;
+}
+
+function freshnessInner(): string {
+  if (!result) return '';
+  const lines: string[] = [];
+  const ageMin = (Date.now() - new Date(result.ranAt).getTime()) / 60000;
+  if (!navigator.onLine) {
+    lines.push(`<div class="fresh-line stop"><strong>No connection.</strong> These results are from ${esc(ago(result.ranAt))}. TFRs and weather cannot refresh until you are back online.</div>`);
+  } else if (ageMin > STALE_MIN) {
+    lines.push(`<div class="fresh-line caution"><strong>Checked ${esc(ago(result.ranAt))}.</strong> Run the checks again before launch for current TFRs and weather. <button class="btn small" id="rerun">Run again</button></div>`);
+  }
+  const pack = result.layers.filter((l) => l.source === 'offline pack');
+  const missing = result.layers.filter((l) => l.source === 'unavailable');
+  const bits: string[] = [];
+  bits.push(`TFRs ${result.tfrFetchedAt ? `pulled ${esc(ago(result.tfrFetchedAt))}` : 'not loaded'}${result.tfrSource && result.tfrSource !== 'live' ? ` (${esc(result.tfrSource)})` : ''}`);
+  if (weather) bits.push(`weather ${esc(ago(weather.fetchedAt))}`);
+  else bits.push('weather not loaded');
+  if (pack.length) {
+    const oldest = pack.map((l) => l.fetchedAt).filter(Boolean).sort()[0];
+    bits.push(`${pack.length} of ${result.layers.length} FAA layers from the offline pack${oldest ? ` saved ${esc(new Date(oldest).toLocaleDateString())}` : ''}`);
+  }
+  if (missing.length) bits.push(`${missing.length} FAA layer${missing.length === 1 ? '' : 's'} could not load`);
+  lines.push(`<div class="fresh-line">${bits.join(' · ')}. <button class="linkish" data-goto="data">Data details</button></div>`);
+  return lines.join('');
+}
+
+function freshnessHtml(): string {
+  return `<div id="fresh" class="fresh">${freshnessInner()}</div>`;
+}
+
+function updateFreshness() {
+  const el = document.getElementById('fresh');
+  if (el) {
+    el.innerHTML = freshnessInner();
+    bindFreshness(el);
+  }
+  const age = $('#age');
+  if (!result) {
+    age.classList.add('hidden');
+    return;
+  }
+  const stale = (Date.now() - new Date(result.ranAt).getTime()) / 60000 > STALE_MIN;
+  age.classList.remove('hidden');
+  age.classList.toggle('stale', stale);
+  age.innerHTML = `<span class="long">Checked </span>${esc(ago(result.ranAt))}`;
+  age.title = `Last check ${new Date(result.ranAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+}
+
+function bindFreshness(root: HTMLElement) {
+  root.querySelector('#rerun')?.addEventListener('click', run);
+  root.querySelectorAll<HTMLButtonElement>('[data-goto]').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.goto!)));
+}
+setInterval(updateFreshness, 60_000);
+window.addEventListener('online', updateFreshness);
+window.addEventListener('offline', updateFreshness);
 
 // ---------- Frequencies to monitor ----------
 function currentFreq(): FreqPlan | null {
@@ -608,7 +791,7 @@ function populationInput(g: Geometry): PopulationInput {
   if (!grid) {
     return {
       report: null,
-      note: `Census population data is not on this device yet${population?.error ? ` (${population.error})` : ''}. Run the check with a connection, or download the Florida pack on the Data tab.`,
+      note: `Census population data is not on this device yet${population?.error ? ` (${population.error})` : ''}. Run the check with a connection, or download the Florida pack on the Tools tab.`,
     };
   }
   if (popCache?.geo !== g || popCache.grid !== grid) {
@@ -863,20 +1046,27 @@ function renderAltimeter() {
   }
 }
 
+function statusLabel(c: CheckResult, group: 'a' | 'r' | 'w' | 'c'): string {
+  return group === 'w' && c.status === 'stop' ? 'No-go' : STATUS_LABEL[c.status];
+}
+
 function card(c: CheckResult, i: number, group: 'a' | 'r' | 'w' | 'c'): string {
   const open = c.status === 'stop' || c.status === 'caution' || c.status === 'unknown';
+  const order = { stop: 0, caution: 1, unknown: 2, clear: 3 } as const;
   const findings = c.findings
+    .map((f, j) => ({ f, j }))
+    .sort((a, b) => order[a.f.status] - order[b.f.status] || a.j - b.j)
     .map(
-      (f, j) => `<li class="${f.status}" data-g="${group}" data-c="${i}" data-f="${j}">
+      ({ f, j }) => `<li class="${f.status}" data-g="${group}" data-c="${i}" data-f="${j}">
         ${esc(f.text)}
         ${f.detail ? `<div class="detail">${esc(f.detail)}</div>` : ''}
         ${f.link ? `<div><a href="${esc(f.link.href)}" target="_blank" rel="noopener">${esc(f.link.label)}</a></div>` : ''}
       </li>`,
     )
     .join('');
-  return `<details class="card" ${open ? 'open' : ''}>
+  return `<details class="card" id="card-${group}-${i}" ${open ? 'open' : ''}>
     <summary><div class="card-head">
-      <span class="chip ${c.status}">${group === 'w' && c.status === 'stop' ? 'No-go' : STATUS_LABEL[c.status]}</span>
+      <span class="chip ${c.status}">${statusLabel(c, group)}</span>
       <div><div class="card-title">${esc(c.title)}</div><div class="card-sum">${esc(c.summary)}</div></div>
       <button class="why" data-rules="${c.rules.join(',')}" aria-label="Rules behind ${esc(c.title)}">Why?</button>
     </div></summary>
@@ -956,6 +1146,8 @@ async function renderData() {
       </table>`
     : '';
   body.innerHTML = `
+    <h2>Altimeter <button class="why inline" data-rules="FAA-altimeter,CFR-107.51" aria-label="How the altimeter numbers are worked out">Why?</button></h2>
+    <div id="alt-tool"></div>
     <h2>Offline data pack</h2>
     <p class="hint">With a connection (Starlink at the trailer), checks use live FAA data. Download the Florida pack before heading somewhere without service; checks fall back to it automatically.</p>
     ${
@@ -983,6 +1175,8 @@ async function renderData() {
       <dt>CoW</dt><dd>${AUTHORIZATIONS.CoW.number}, ${AUTHORIZATIONS.CoW.effective} to ${AUTHORIZATIONS.CoW.expires}</dd>
     </dl>
   `;
+  bindWhy(body);
+  renderAltimeter();
   document.getElementById('dl-pack')?.addEventListener('click', async (e) => {
     const btn = e.target as HTMLButtonElement;
     btn.disabled = true;
@@ -991,7 +1185,7 @@ async function renderData() {
       await downloadPack((m) => (status.textContent = m));
       await renderData();
     } catch (err) {
-      status.textContent = `Download failed: ${(err as Error).message}`;
+      status.textContent = `Download failed: ${plainError(err)}`;
       btn.disabled = false;
     }
   });

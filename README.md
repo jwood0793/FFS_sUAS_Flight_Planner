@@ -103,7 +103,7 @@ The app is published by GitHub Pages at **https://jwood0793.github.io/FFS_sUAS_F
    - **iPhone (Safari only):** Share button, then **Add to Home Screen**, then **Add**.
    - **Laptop (Chrome or Edge):** the install icon at the right end of the address bar.
 2. Open the app from its home-screen icon. It runs full screen like a regular app.
-3. Before heading out of coverage, open the **Data** tab and tap **Download Florida pack**. Pan around your work area once so the map tiles are saved too.
+3. Before heading out of coverage, open the **Tools** tab and tap **Download Florida pack**. Pan around your work area once so the map tiles are saved too.
 4. Updates install themselves the next time the app is opened with a connection.
 
 ## Repository layout

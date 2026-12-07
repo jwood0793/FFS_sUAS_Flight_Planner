@@ -1,3 +1,4 @@
+import { plainError } from './errors';
 import { get, set } from 'idb-keyval';
 import type { LonLat } from '../geo/shapes';
 import { kmhToMph, distanceNm } from '../weather/physics';
@@ -406,7 +407,7 @@ async function loadSmoke(at: LonLat, signal?: AbortSignal): Promise<SmokeHour[]>
         return { samples: json?.samples ?? [] };
       } catch (e) {
         if ((e as Error).name === 'AbortError') throw e;
-        return { samples: [], error: String((e as Error).message ?? e) };
+        return { samples: [], error: plainError(e) };
       }
     }),
   );
@@ -438,7 +439,7 @@ export async function loadStations(signal?: AbortSignal): Promise<StationWx> {
     }
     return snap;
   } catch (e) {
-    const msg = String((e as Error).message ?? e);
+    const msg = plainError(e);
     let saved: StationWx | undefined;
     try {
       saved = await get<StationWx>(STATION_KEY);
@@ -463,7 +464,7 @@ export async function loadWeather(at: LonLat, signal?: AbortSignal): Promise<Wea
       return { v: await p };
     } catch (e) {
       if ((e as Error).name === 'AbortError') throw e;
-      return { v: null, err: String((e as Error).message ?? e) };
+      return { v: null, err: plainError(e) };
     }
   };
   const [grid, model, smoke, stations] = await Promise.all([

@@ -13,9 +13,13 @@
     <header class="topbar">
       <div class="brand">
         <img src="%BASE_URL%icon.svg" alt="" width="28" height="28" />
-        <span>FFS sUAS Planner</span>
+        <span>FFS sUAS<span class="long"> Planner</span></span>
       </div>
-      <div id="net" class="net" title="Connection status">Online</div>
+      <div class="top-right">
+        <span id="age" class="net age hidden" title="Time since the last check"></span>
+        <div id="net" class="net" title="Connection status">Online</div>
+        <button id="map-size" class="map-size" type="button" aria-label="Map size">Map: half</button>
+      </div>
     </header>
     <main class="layout">
       <div id="map" class="map" aria-label="Map"></div>
@@ -24,12 +28,13 @@
           <button role="tab" data-tab="area" aria-selected="true">Area</button>
           <button role="tab" data-tab="checks" aria-selected="false">Checks <span id="overall-chip" class="chip hidden"></span></button>
           <button role="tab" data-tab="brief" aria-selected="false">Brief <span id="brief-chip" class="chip hidden"></span></button>
-          <button role="tab" data-tab="data" aria-selected="false">Data</button>
+          <button role="tab" data-tab="data" aria-selected="false">Tools</button>
         </nav>
         <div class="tab-body" id="tab-area"></div>
         <div class="tab-body hidden" id="tab-checks"></div>
         <div class="tab-body hidden" id="tab-brief"></div>
         <div class="tab-body hidden" id="tab-data"></div>
+        <div class="actionbar" id="area-actions"></div>
       </section>
     </main>
     <dialog id="rule-dialog" class="rule-dialog">
