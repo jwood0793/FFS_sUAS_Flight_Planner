@@ -3,6 +3,7 @@ import type { AuthReport, Light, Los, Mission } from '../checks/authorization';
 import { PATH_TITLE } from '../checks/authorization';
 import type { WeatherReport } from '../checks/weather';
 import type { CheckResult } from '../checks/types';
+import { ON_SCENE_LABEL, type CrewedReport } from '../checks/crewed';
 import { emptyEntry, GROUP_LABEL, LEVEL_LABEL, SEVERITY_LABEL, LIKELIHOOD_LABEL, type GroundType, type HazardEntry, type RiskAssessment } from './risk';
 
 /**
@@ -42,6 +43,10 @@ export interface BriefState {
   obstacleOk: boolean;
   c2: boolean;
   lrzOk: boolean;
+  incidentAc: string;
+  sepPlan: string;
+  ftaClearance: boolean;
+  adsbWatched: boolean;
   burnBoss: string;
   geofence: boolean;
   structures500: boolean;
@@ -79,6 +84,10 @@ export const DEFAULT_BRIEF: BriefState = {
   obstacleOk: false,
   c2: false,
   lrzOk: false,
+  incidentAc: '',
+  sepPlan: '',
+  ftaClearance: false,
+  adsbWatched: false,
   burnBoss: '',
   geofence: false,
   structures500: false,
@@ -141,6 +150,10 @@ export interface BriefContext {
   ranAt: string;
   /** Identifies the drawn area, so redrawing it calls for a new acknowledgment. */
   shapeKey: string;
+  /** Crewed aircraft coordination check; null if the checks have not run. */
+  crewed?: CrewedReport | null;
+  /** What the pilot set about crewed aircraft on scene ('' = not set). */
+  onScene?: string;
 }
 
 const checkOf = (r: AirspaceReport, id: string): CheckResult | undefined => r.checks.find((c) => c.id === id);
@@ -218,7 +231,7 @@ export function buildBrief(b: BriefState, c: BriefContext): BriefSection[] {
 
   // ---------- Safety ----------
   const wxStop = c.weather?.checks.some((x) => x.status === 'stop');
-  const airChecks = c.report.checks.filter((x) => ['tfr', 'sua', 'mtr', 'deconfliction'].includes(x.id));
+  const airChecks = [...c.report.checks.filter((x) => ['tfr', 'sua', 'mtr', 'deconfliction'].includes(x.id)), ...(c.crewed ? [c.crewed] : [])];
   const airDetail = airChecks.filter((x) => x.status !== 'clear').map((x) => `${x.title}: ${x.summary}`).join(' ') || 'No TFR, SUA, MTR or nearby airport conflicts found.';
   sections.push({
     id: 'safety',
@@ -248,6 +261,49 @@ export function buildBrief(b: BriefState, c: BriefContext): BriefSection[] {
     ],
   });
 
+  // ---------- Crewed aircraft (deconfliction module) ----------
+  const cr = c.crewed ?? null;
+  const present = !!cr?.present;
+  const tfrOver = c.report.facts.tfr === 'stop';
+  const onScene = c.onScene ?? '';
+  const crewedItems: BriefItem[] = [
+    {
+      id: 'crewed-check',
+      label: `Crewed aircraft on scene: ${onScene && onScene in ON_SCENE_LABEL ? ON_SCENE_LABEL[onScene as keyof typeof ON_SCENE_LABEL] : 'not set'}`,
+      status: !cr ? 'todo' : cr.status === 'stop' ? 'stop' : !onScene ? 'todo' : 'done',
+      detail: !cr
+        ? 'Run the checks.'
+        : [cr.summary, ...cr.findings.filter((f) => f.status === 'stop' && f.text !== cr.summary).map((f) => f.text)].join(' ') +
+          (onScene ? '' : ' Set it on the Area tab.'),
+    },
+    textItem(b, 'incidentAc', 'Aircraft on scene: type and tail number (incident aircraft, then media, medical and others)', 'incidentAc', {
+      optional: !present,
+      multiline: true,
+      placeholder: 'e.g. Helo 2FS (Bell 407), Air Attack N123AB',
+    }),
+    textItem(b, 'sepPlan', 'Separation plan and the call to land or hold', 'sepPlan', {
+      optional: !present,
+      multiline: true,
+      placeholder: 'e.g. UAS stays west of CR 12 below 300 ft; lands when Helo 2FS calls inbound',
+    }),
+  ];
+  if ((cr?.emergency ?? emergency) && (present || tfrOver)) {
+    crewedItems.push({
+      ...boolItem(b, 'ftaClearance', 'Clearance from aerial supervision (ATGS, ASM or HLCO) before launch', 'ftaClearance'),
+      detail: tfrOver ? 'Inside the TFR, clearance from the controlling aircraft is required.' : 'Fire Traffic Area protocol: contact, clearance, comply. Stay on the ground until cleared.',
+    });
+  }
+  crewedItems.push(
+    boolItem(b, 'adsbWatched', 'ADS-B In on and watched by a crew member', 'adsbWatched', { optional: !cr?.usesCow, detail: cr?.usesCow ? 'Required under the CoW (CoW 34).' : 'Recommended.' }),
+  );
+  sections.push({
+    id: 'crewed',
+    title: 'Crewed aircraft',
+    rules: ['POL-V1f', 'POL-V1j', 'PMS515-FTA', 'CoW-20', 'CoW-22', 'CoW-34', 'CoW-37'],
+    note: cr?.usesCow ? 'Within 500 ft of a crewed aircraft? Report it to the FAA (CoW 37).' : undefined,
+    items: crewedItems,
+  });
+
   // ---------- CoW 28 1-mile hazard checklist (D4) ----------
   const cow = usesCow(c.auth);
   const optional = !cow || emergency;
@@ -258,6 +314,7 @@ export function buildBrief(b: BriefState, c: BriefContext): BriefSection[] {
   const lowDetail = [
     oneMile.length ? `Within 1 SM: ${oneMile.join('; ')}.` : decon?.status === 'unknown' ? 'Airport data not loaded.' : 'No airports, heliports or strips within 1 SM in FAA data.',
     sua && sua.status !== 'clear' ? `SUA: ${sua.summary}` : '',
+    cr?.helo.length ? `Helo pins: ${cr.helo.map((h) => h.pin.name).join(', ')}.` : '',
     'Add ag fields, tour routes and helicopter landing spots you know of.',
   ].filter(Boolean).join(' ');
   sections.push({
@@ -338,6 +395,8 @@ export function briefSignature(c: BriefContext): string {
     c.light,
     c.altitudeFt,
     c.shapeKey,
+    c.onScene ?? '',
+    c.crewed?.summary ?? '',
     c.risk.overall,
     c.risk.hazards.map((h) => `${h.severity}${h.likelihood}${h.resSeverity}${h.resLikelihood}`).join(''),
   ]);

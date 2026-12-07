@@ -1,11 +1,12 @@
 import './styles.css';
 import { MapView, type DrawMode } from './ui/map';
 import { $, esc, download, STATUS_LABEL } from './ui/dom';
-import { DEFAULT_PLAN, planGeometry, runChecks, authInput, planWindow, type Plan, type Geometry, type RunResult } from './plan';
+import { DEFAULT_PLAN, planGeometry, runChecks, authInput, planWindow, crewedReport, type Plan, type Geometry, type RunResult } from './plan';
 import { evaluateWeather, fmtTime, type WeatherReport } from './checks/weather';
 import { loadWeather, type WeatherData } from './data/weather';
 import { AIRCRAFT_PRESETS, preset } from './weather/aircraft';
 import { checkAuthorization, PATH_LABEL } from './checks/authorization';
+import { ON_SCENE_LABEL, SEPARATION_LABEL, ADSB_LABEL } from './checks/crewed';
 import { worst } from './checks/types';
 import { isComplete, type LonLat } from './geo/shapes';
 import { toKml } from './geo/kml';
@@ -30,6 +31,7 @@ function loadPlan(): Plan {
         ...saved,
         aircraft: { ...DEFAULT_PLAN.aircraft, ...(saved.aircraft ?? {}) },
         brief: { ...structuredClone(DEFAULT_PLAN.brief), ...(saved.brief ?? {}) },
+        crewed: { ...structuredClone(DEFAULT_PLAN.crewed), ...(saved.crewed ?? {}) },
       };
     }
   } catch {
@@ -85,7 +87,7 @@ function recompute(fit = false) {
     console.error(e);
     geo = null;
   }
-  mapView.drawPlan(plan.shape, geo, plan.lrz, fit);
+  mapView.drawPlan(plan.shape, geo, plan.lrz, fit, plan.crewed.helo);
   savePlan();
 }
 
@@ -109,6 +111,8 @@ function modeHint(): string {
       return `Tap the map to add route waypoints (${draftPts.length} so far). Tap Finish when done.`;
     case 'lrz':
       return 'Tap the map to drop a launch/recovery zone pin.';
+    case 'helo':
+      return 'Tap the map where helicopters work: dip site, helispot, bucket drops or helibase. The app measures the 2 NM separation.';
     default:
       return plan.shape ? 'Area drawn. Pick a tool to redraw it, or run the check.' : 'Pick a shape, then tap the map to draw the area you plan to fly.';
   }
@@ -132,6 +136,7 @@ function renderArea() {
       <button class="btn" data-mode="polygon" aria-pressed="${pressed('polygon')}">Polygon</button>
       <button class="btn" data-mode="corridor" aria-pressed="${pressed('corridor')}">Route</button>
       <button class="btn" data-mode="lrz" aria-pressed="${pressed('lrz')}">LRZ pin</button>
+      <button class="btn" data-mode="helo" aria-pressed="${pressed('helo')}">Helo pin</button>
     </div>
     <p class="hint" id="hint">${esc(modeHint())}</p>
     <div class="row ${mapView.mode === 'polygon' || mapView.mode === 'corridor' ? '' : 'hidden'}">
@@ -147,6 +152,7 @@ function renderArea() {
     <div class="row">
       <button class="btn" id="locate">Use my location</button>
       ${plan.lrz.length ? '<button class="btn" id="clear-lrz">Remove LRZ pins</button>' : ''}
+      ${plan.crewed.helo.length ? '<button class="btn" id="clear-helo">Remove Helo pins</button>' : ''}
       ${plan.shape ? '<button class="btn" id="clear">Clear area</button>' : ''}
     </div>
 
@@ -184,6 +190,16 @@ function renderArea() {
       ${select('choice', 'Authorization', plan.authChoice, [['auto', 'Pick for me'], ['coa', 'COA'], ['cow', 'CoW'], ['coa+cow', 'COA + CoW'], ['part107', 'Part 107']])}
       <label class="field">NOTAM number, once filed<input id="notam-no" type="text" placeholder="e.g. 12/345" value="${esc(plan.notamNumber)}" /></label>
     </div>
+    <h2>Crewed aircraft <button class="why" data-rules="POL-V1f,POL-V1j,PMS515-FTA,CoW-34">Why?</button></h2>
+    <div class="grid2">
+      ${select('c-onscene', 'Crewed aircraft working the area', plan.crewed.onScene, [['', 'Not asked yet'], ...(Object.entries(ON_SCENE_LABEL) as [string, string][])])}
+      ${select('c-decon', 'Airspace deconflicted by IC or designee', plan.crewed.deconflicted ? 'yes' : 'no', [['no', 'No'], ['yes', 'Yes']])}
+      ${select('c-sep', 'Separation plan', plan.crewed.separation, [['', 'Not agreed yet'], ...(Object.entries(SEPARATION_LABEL) as [string, string][])])}
+      ${select('c-adsb', 'ADS-B In', plan.crewed.adsbIn, [['', 'Not set'], ...(Object.entries(ADSB_LABEL) as [string, string][])])}
+      ${plan.mission === 'ignition' ? select('c-burnout', 'Ignition type', plan.crewed.burnout ? 'yes' : 'no', [['no', 'Prescribed burn'], ['yes', 'Burnout on a wildfire']]) : ''}
+      ${select('c-uas', 'Another UAS flying nearby', plan.crewed.otherUas, [['', 'Not asked yet'], ['no', 'No'], ['yes', 'Yes']])}
+    </div>
+    <p class="hint">${plan.crewed.helo.length ? `${plan.crewed.helo.length} Helo pin${plan.crewed.helo.length === 1 ? '' : 's'} on the map.` : 'Use Helo pin above to mark where helicopters work.'} Ask Dispatch, the IC or Air Ops what is flying before you launch.</p>
     ${
       geo
         ? `<h2>Buffered operating area <button class="why" data-rules="SORA-buffer,COA-I1b">Why?</button></h2>
@@ -226,6 +242,12 @@ function renderArea() {
     recompute();
     renderArea();
   });
+  document.getElementById('clear-helo')?.addEventListener('click', () => {
+    plan.crewed.helo = [];
+    recompute();
+    renderArea();
+    renderChecks();
+  });
   const onNum = (id: string, apply: (v: string) => void) =>
     $(id).addEventListener('change', (e) => {
       apply((e.target as HTMLInputElement).value);
@@ -255,7 +277,7 @@ function renderArea() {
       renderChecks();
       if (rerender) renderArea();
     });
-  onMission('#mission', (v) => (plan.mission = v as Plan['mission']));
+  onMission('#mission', (v) => (plan.mission = v as Plan['mission']), true);
   onMission('#los', (v) => (plan.los = v as Plan['los']));
   onMission('#light', (v) => (plan.light = v as Plan['light']));
   onMission('#near', (v) => (plan.nearStructure = v as Plan['nearStructure']));
@@ -286,6 +308,12 @@ function renderArea() {
   onAircraft('#ac-ip', (v) => edited({ ipRating: v === 'yes' ? plan.aircraft.ipRating || 'rated' : '' }));
   onMission('#choice', (v) => (plan.authChoice = v as Plan['authChoice']));
   onMission('#notam-no', (v) => (plan.notamNumber = v.trim()));
+  onMission('#c-onscene', (v) => (plan.crewed.onScene = v as Plan['crewed']['onScene']));
+  onMission('#c-decon', (v) => (plan.crewed.deconflicted = v === 'yes'));
+  onMission('#c-sep', (v) => (plan.crewed.separation = v as Plan['crewed']['separation']));
+  onMission('#c-adsb', (v) => (plan.crewed.adsbIn = v as Plan['crewed']['adsbIn']));
+  document.getElementById('c-burnout') && onMission('#c-burnout', (v) => (plan.crewed.burnout = v === 'yes'));
+  onMission('#c-uas', (v) => (plan.crewed.otherUas = v as Plan['crewed']['otherUas']));
   $('#run').addEventListener('click', run);
   $('#kml').addEventListener('click', exportKml);
   bindWhy($('#tab-area'));
@@ -349,6 +377,13 @@ function handleTap(at: LonLat) {
       recompute();
       renderArea();
       break;
+    case 'helo':
+      plan.crewed.helo.push({ name: `Helo ${plan.crewed.helo.length + 1}`, at });
+      mapView.setCursor('none');
+      recompute();
+      renderArea();
+      renderChecks();
+      break;
   }
 }
 mapView.onTap = handleTap;
@@ -386,10 +421,11 @@ function renderChecks() {
   const r = result.report;
   const auth = checkAuthorization(authInput(plan, geo), r.facts);
   const wr = weatherReport();
+  const cr = geo ? crewedReport(plan, geo, auth.path, r.facts.tfr) : null;
   // Class, UASFM and standoff results are judged against the COA alone; the
   // authorization check already weighs them for every path. The rest still count.
   const covered = new Set(['class', 'uasfm', 'standoff']);
-  const overall = worst([auth.overall, ...r.checks.filter((c) => !covered.has(c.id)).map((c) => c.status), ...(wr ? wr.checks.map((c) => c.status) : [])]);
+  const overall = worst([auth.overall, ...r.checks.filter((c) => !covered.has(c.id)).map((c) => c.status), ...(wr ? wr.checks.map((c) => c.status) : []), ...(cr ? [cr.status] : [])]);
   chip.className = `chip ${overall}`;
   chip.textContent = STATUS_LABEL[overall];
   const pathName = auth.path ? PATH_LABEL[auth.path] : '';
@@ -413,12 +449,17 @@ function renderChecks() {
     <h2>Weather <button class="btn small" id="wx-refresh" ${weatherLoading ? 'disabled' : ''}>${weatherLoading ? 'Refreshing…' : 'Refresh weather'}</button></h2>
     <p class="hint">For ${win.startSet ? '' : 'now, '}${esc(win.start.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }))} ${esc(fmtTime(win.start, tz))} to ${esc(fmtTime(win.end, tz))}, ${esc(plan.aircraft.name)}.${weather ? ` Weather loaded ${esc(fmtTime(new Date(weather.fetchedAt), tz))}.` : ''}</p>
     ${wxCards}
+    <h2>Crewed aircraft</h2>
+    ${cr ? card(cr, 0, 'c') : ''}
     <h2>Airspace and hazards</h2>
     ${cards}
     <p class="disclaimer">This tool advises. The RPIC keeps final authority for the flight and must confirm airspace, TFRs and NOTAMs from official FAA sources before launch (POL III.2.a).</p>
   `;
   bindWhy($('#tab-checks'));
   document.getElementById('wx-refresh')?.addEventListener('click', refreshWeather);
+  document.querySelectorAll<HTMLLIElement>('.findings li[data-g="c"]').forEach((li) =>
+    li.addEventListener('click', () => mapView.highlight(cr?.findings[Number(li.dataset.f)]?.shape)),
+  );
   document.querySelectorAll<HTMLLIElement>('.findings li[data-g="r"]').forEach((li) =>
     li.addEventListener('click', () => {
       const c = r.checks[Number(li.dataset.c)];
@@ -505,7 +546,7 @@ async function refreshWeather() {
   }
 }
 
-function card(c: CheckResult, i: number, group: 'a' | 'r' | 'w'): string {
+function card(c: CheckResult, i: number, group: 'a' | 'r' | 'w' | 'c'): string {
   const open = c.status === 'stop' || c.status === 'caution' || c.status === 'unknown';
   const findings = c.findings
     .map(
@@ -539,7 +580,7 @@ function bindWhy(root: HTMLElement) {
 }
 
 function showRules(ids: string[]) {
-  const docName = { COA: `COA ${AUTHORIZATIONS.COA.number}`, CoW: `CoW ${AUTHORIZATIONS.CoW.number}`, POL: 'FFS UAS Policy', OG: "FFS Operator's Guide", CFR: '14 CFR', SORA: 'SORA method', FFS: 'FFS rule', MFR: 'Aircraft limits' };
+  const docName = { COA: `COA ${AUTHORIZATIONS.COA.number}`, CoW: `CoW ${AUTHORIZATIONS.CoW.number}`, POL: 'FFS UAS Policy', OG: "FFS Operator's Guide", CFR: '14 CFR', SORA: 'SORA method', FFS: 'FFS rule', MFR: 'Aircraft limits', NWCG: 'NWCG' };
   $('#rule-body').innerHTML = ids
     .map((id) => PROVISIONS[id])
     .filter(Boolean)

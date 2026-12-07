@@ -10,6 +10,7 @@
  *   OG  = FFS UAS Operator's Guide 2026
  *   FFS = FFS UAS program decisions not yet written into the policy (confirmed by James, Dec 2026)
  *   MFR = aircraft manufacturer limits (FFS has not set fleet limits yet)
+ *   NWCG = NWCG Standards for Fire UAS Operations (PMS 515), which the FFS policy adopts for UAS typing
  *
  * Text is quoted or closely paraphrased from the documents. If a document is
  * reissued, update this file and the effective dates below.
@@ -17,7 +18,7 @@
 
 export interface Provision {
   id: string;
-  doc: 'COA' | 'CoW' | 'POL' | 'OG' | 'CFR' | 'SORA' | 'FFS' | 'MFR';
+  doc: 'COA' | 'CoW' | 'POL' | 'OG' | 'CFR' | 'SORA' | 'FFS' | 'MFR' | 'NWCG';
   ref: string;
   title: string;
   text: string;
@@ -580,6 +581,48 @@ const list: Provision[] = [
     ref: 'JARUS SORA idea; FFS scope D6',
     title: 'Air, ground and operational risk rated separately',
     text: 'Borrowed from SORA (Schnüriger et al. 2025): the hazards are grouped into air risk (1, 2), ground risk (6, 7, 12) and operational risk (3, 4, 5, 8 to 11), each with its own rating, so the pilot can see where the risk comes from. The overall rating is still the highest of the three. FFS did not adopt full SORA; its COA and CoW already authorize the operations.',
+  },
+  {
+    id: 'COA-B2',
+    doc: 'COA',
+    ref: 'Special Provisions B.2 and B.3',
+    title: 'Yield right of way; FPV is not see-and-avoid',
+    text: 'Must yield right of way to other aircraft, manned or unmanned. A first-person view camera cannot satisfy the see-and-avoid requirement, but can be used as long as the visual requirement is satisfied in other ways.',
+  },
+  {
+    id: 'CoW-20',
+    doc: 'CoW',
+    ref: 'Provision 20',
+    title: 'Situational awareness of air traffic',
+    text: 'The remote PIC must have situational awareness of air traffic in the vicinity of the operation, and be in compliance with 14 CFR 91.111(a), Operating Near Other Aircraft.',
+  },
+  {
+    id: 'CoW-37',
+    doc: 'CoW',
+    ref: 'Provision 37.a',
+    title: 'Report close calls with crewed aircraft',
+    text: 'The operator must report to the FAA by email (9-AVS-AFS-750-91.113Waivers@faa.gov) each event where a UA was operated less than 500 feet vertically and/or horizontally from an aircraft with at least one person onboard, including the closest point of approach as straight-line, horizontal and vertical distances.',
+  },
+  {
+    id: 'POL-V1j',
+    doc: 'POL',
+    ref: 'Section V.1.j',
+    title: 'Multiple UAS on an emergency',
+    text: 'Operations where multiple UAS are requesting to fly within proximity during emergency operations must be approved by the FFS Incident Commander.',
+  },
+  {
+    id: 'POL-II2',
+    doc: 'POL',
+    ref: 'Section II.2, UAS Typing',
+    title: 'FFS UAS are not visible to crewed aircraft electronically',
+    text: 'Type 3 and 4 aircraft are generally agency operated and perform situational awareness, mapping and aerial ignition missions on or near the fireline. They do not carry Mode C transponders or ADS-B Out equipment, and none have Automated Flight Following.',
+  },
+  {
+    id: 'PMS515-FTA',
+    doc: 'NWCG',
+    ref: 'PMS 515, Airspace Coordination: Fire Traffic Area',
+    title: 'Fire Traffic Area: communication, clearance, comply',
+    text: 'The FTA is a 12 NM radius around the incident, with an initial-contact ring at 12 NM and a no-communication ring at 7 NM. UAS are usually launched inside the FTA, so the UAS crew follows the FTA protocol before launch: make contact with aerial supervision (ATGS, ASM or HLCO) on the assigned frequency, get clearance, and comply. The UAS holds on the ground until clearance is received and understood. Inside an active TFR, clearance from the controlling aircraft is required before UAS operations. With no aerial supervision on scene, the first aircraft on scene sets up the FTA. Applied here as a reading, since the FFS policy adopts PMS 515 for UAS typing; pending UAS program review.',
   },
 ];
 

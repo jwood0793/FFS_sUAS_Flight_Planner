@@ -11,6 +11,7 @@ import type { WeatherReport } from '../src/checks/weather';
 import { flightGeography, grow, type LonLat } from '../src/geo/shapes';
 import { PROVISIONS } from '../src/rules/provisions';
 import { toKml } from '../src/geo/kml';
+import { checkCrewed, DEFAULT_CREWED, type CrewedState } from '../src/checks/crewed';
 
 const SITE: LonLat = [-84.5, 30.3];
 const NOW = new Date('2026-12-07T15:00:00');
@@ -212,10 +213,14 @@ describe('residual risk and approval', () => {
   });
 });
 
-function ctxFor(b: BriefState, over: { auth?: Partial<AuthInput>; risk?: Partial<RiskInput> } = {}): BriefContext {
+function ctxFor(b: BriefState, over: { auth?: Partial<AuthInput>; risk?: Partial<RiskInput>; crewed?: Partial<CrewedState> } = {}): BriefContext {
   const ri = riskInput(over.risk);
   const auth = checkAuthorization(authIn({ los: ri.los, light: ri.light, mission: ri.mission, hasVO: ri.los !== 'VLOS', ...over.auth }), ri.report!.facts);
+  const state: CrewedState = { ...DEFAULT_CREWED, onScene: 'none', adsbIn: 'aircraft', ...over.crewed };
+  const crewed = checkCrewed({ state, mission: ri.mission, path: auth.path, tfrOverArea: ri.report!.facts.tfr, flight, buffered, center: SITE });
   return {
+    crewed,
+    onScene: state.onScene,
     mission: ri.mission, los: ri.los, light: ri.light, pilot: ri.pilot, supervisor: '', hasVO: ri.los !== 'VLOS', altitudeFt: ri.altitudeFt, lrzCount: 1,
     aircraftName: 'Skydio X10', auth, report: ri.report!, weather: ri.weather, risk: assess(ri, b.risk, b.approver), ranAt: NOW.toISOString(), shapeKey: 'a',
   };
@@ -234,7 +239,7 @@ describe('pre-flight brief', () => {
   it('follows the OG section 1 order and ends with the landowner reminder', () => {
     const b = filled();
     const s = buildBrief(b, ctxFor(b));
-    expect(s.map((x) => x.id)).toEqual(['big3', 'mission', 'comms', 'safety', 'cow28', 'land']);
+    expect(s.map((x) => x.id)).toEqual(['big3', 'mission', 'comms', 'safety', 'crewed', 'cow28', 'land']);
     expect(s[0].items[0].label).toMatch(/COA/);
   });
 
@@ -348,5 +353,24 @@ describe('clear buttons', () => {
     expect(a.hazards.every((h) => !h.scored)).toBe(true);
     expect(b.ground).toBe('');
     expect(b.approver).toBe('');
+  });
+});
+
+describe('crewed aircraft brief section', () => {
+  it('requires aircraft on scene and a separation plan when crewed aircraft are present, and FTA clearance on an emergency', () => {
+    const b = filled();
+    const quiet = buildBrief(b, ctxFor(b)).find((s) => s.id === 'crewed')!;
+    expect(quiet.items.find((i) => i.id === 'incidentAc')!.optional).toBe(true);
+    expect(quiet.items.some((i) => i.id === 'ftaClearance')).toBe(false);
+    const busy = buildBrief(b, ctxFor(b, { risk: { mission: 'emergency' }, crewed: { onScene: 'rotor', deconflicted: true, separation: 'time' } })).find((s) => s.id === 'crewed')!;
+    expect(busy.items.find((i) => i.id === 'incidentAc')!.optional).toBe(false);
+    expect(busy.items.find((i) => i.id === 'sepPlan')!.status).toBe('todo');
+    expect(busy.items.some((i) => i.id === 'ftaClearance')).toBe(true);
+  });
+
+  it('blocks the brief when the crewed check is a stop', () => {
+    const b = filled();
+    const s = buildBrief(b, ctxFor(b, { crewed: { onScene: 'fixed' } })).find((x) => x.id === 'crewed')!;
+    expect(s.items[0].status).toBe('stop');
   });
 });
