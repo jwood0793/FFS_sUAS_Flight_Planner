@@ -28,6 +28,8 @@ export interface FreqItem {
   distNm?: number;
   /** Shown first and in the brief summary. */
   key?: boolean;
+  /** The value comes from an old or unverified source; shown with an Unconfirmed tag. */
+  unconfirmed?: boolean;
 }
 
 export interface FreqGroup {
@@ -69,6 +71,20 @@ export const WX_NM = 25;
 export const FSS_NM = 60;
 
 /**
+ * FFS flight following channel. UNCONFIRMED: taken from the Feb 2018 Florida
+ * Wildfire Aviation Plan; James is checking whether it is current or being
+ * changed (Dec 2026). To update it, change freq/detail here, set
+ * unconfirmed to false, and update docs/frequencies-interpretations.md.
+ */
+export const FFS_FLIGHT_FOLLOWING: FreqItem = {
+  freq: '159.300',
+  use: 'FFS Flight Following',
+  who: 'Florida Forest Service',
+  detail: 'Transmit tone 156.7. Unconfirmed: from the 2018 Florida Wildfire Aviation Plan and may have changed. Confirm the current channel with dispatch.',
+  unconfirmed: true,
+};
+
+/**
  * Fixed frequencies from national and Florida fire aviation guides. Sources:
  * NWCG/NIFC National Interagency Aviation Frequency Guide (Air Guard, National
  * Flight Following); USDA Forest Service National Forests in Florida 2026 UAS
@@ -96,12 +112,7 @@ export const FIRE_FREQS: FreqItem[] = [
     who: 'Federal fire aircraft and dispatch',
     detail: 'Tone 110.9 on transmit and receive. Flight following and dispatch traffic, not tactical.',
   },
-  {
-    freq: '159.300',
-    use: 'FFS Flight Following',
-    who: 'Florida Forest Service',
-    detail: 'Transmit tone 156.7, per the 2018 Florida Wildfire Aviation Plan. Confirm the current channel with dispatch.',
-  },
+  FFS_FLIGHT_FOLLOWING,
   {
     freq: '121.5',
     use: 'VHF emergency (guard)',
@@ -388,7 +399,7 @@ export function freqSummary(p: FreqPlan, max = 8): string[] {
     if (!g) continue;
     const items = id === 'airports' ? g.items.filter((i) => i.key).slice(0, 3) : id === 'wx' || id === 'fss' ? g.items.slice(0, 1) : g.items.filter((i) => i.key || id === 'atc').slice(0, id === 'atc' ? 2 : 3);
     for (const i of items) {
-      out.push(`${i.use}: ${i.who}${i.freq ? ` ${i.freq}` : ''}${i.phone ? ` (${i.freq ? 'phone ' : ''}${i.phone})` : ''}${i.distNm !== undefined && id === 'airports' ? `, ${i.distNm < 10 ? i.distNm.toFixed(1) : Math.round(i.distNm)} NM` : ''}`);
+      out.push(`${i.use}${i.unconfirmed ? ' (unconfirmed)' : ''}: ${i.who}${i.freq ? ` ${i.freq}` : ''}${i.phone ? ` (${i.freq ? 'phone ' : ''}${i.phone})` : ''}${i.distNm !== undefined && id === 'airports' ? `, ${i.distNm < 10 ? i.distNm.toFixed(1) : Math.round(i.distNm)} NM` : ''}`);
     }
   }
   return out.slice(0, max);

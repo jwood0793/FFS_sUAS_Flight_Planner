@@ -34,7 +34,7 @@ file current when the logic changes.
 | 168.625, Tx tone 110.9 | Air Guard, emergency only | NWCG/NIFC National Interagency Aviation Frequency Guide | National standard |
 | 122.925 | Statewide air-to-air (primary) | USDA Forest Service, National Forests in Florida 2026 UAS aerial ignition MASP | Confirm FFS uses the same |
 | 168.650, tone 110.9 | National Flight Following | National Interagency Aviation Frequency Guide | National standard |
-| 159.300, Tx tone 156.7 | FFS Flight Following | Florida Wildfire Aviation Plan, Feb 2018 | **Old source. Confirm current channel.** |
+| 159.300, Tx tone 156.7 | FFS Flight Following | Florida Wildfire Aviation Plan, Feb 2018 | **Unconfirmed.** James is checking (Dec 2026); the channel may be changing. Shown with an Unconfirmed tag in the app. To change it, edit `FFS_FLIGHT_FOLLOWING` in `src/checks/frequencies.ts`. |
 | 121.5 | VHF emergency, listen only | 14 CFR / AIM | Standard |
 
 ## Brief
@@ -49,7 +49,7 @@ file current when the logic changes.
 
 ## Open questions for the admin
 
-1. Is 159.300 still the FFS flight following channel, and should any other
+1. Is 159.300 still the FFS flight following channel (James checking, Dec 2026; may be updated), and should any other
    FFS-wide aviation channels be listed?
 2. Should the app suggest monitoring Air Guard on every fire mission, or only
    list it?

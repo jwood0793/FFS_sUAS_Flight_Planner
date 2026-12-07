@@ -505,7 +505,7 @@ function currentFreq(): FreqPlan | null {
 function freqHtml(fp: FreqPlan): string {
   const row = (i: FreqPlan['groups'][number]['items'][number]) => `<tr${i.key ? ' class="key"' : ''}>
       <td class="mhz">${i.freq ? esc(i.freq) : ''}${i.phone ? `${i.freq ? '<br>' : ''}<a href="tel:${esc(i.phone.replace(/[^0-9+]/g, ''))}">${esc(i.phone)}</a>` : ''}</td>
-      <td><strong>${esc(i.use)}</strong> · ${esc(i.who)}${i.detail ? `<div class="detail">${esc(i.detail)}</div>` : ''}</td>
+      <td><strong>${esc(i.use)}</strong>${i.unconfirmed ? ' <span class="chip caution">Unconfirmed</span>' : ''} · ${esc(i.who)}${i.detail ? `<div class="detail">${esc(i.detail)}</div>` : ''}</td>
     </tr>`;
   const groups = fp.groups
     .map(

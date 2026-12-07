@@ -160,3 +160,11 @@ describe('approach sectors', () => {
     expect(tlh).not.toContain('135.8');
   });
 });
+
+describe('FFS flight following', () => {
+  it('is tagged unconfirmed until James checks the channel', async () => {
+    const { FFS_FLIGHT_FOLLOWING } = await import('../src/checks/frequencies');
+    expect(FFS_FLIGHT_FOLLOWING).toMatchObject({ freq: '159.300', unconfirmed: true });
+    expect(FIRE_FREQS).toContain(FFS_FLIGHT_FOLLOWING);
+  });
+});
