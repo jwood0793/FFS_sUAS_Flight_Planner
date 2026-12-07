@@ -14,6 +14,8 @@ export interface AircraftLimits {
   name: string;
   /** Highest wind or gust the aircraft is rated for, mph. */
   maxWindMph: number;
+  /** True when maxWindMph is a guide, not a published limit: going over it is a caution, not a no-go. */
+  windIsGuide?: boolean;
   minTempF: number;
   maxTempF: number;
   /** Highest density altitude (service ceiling), ft. */
@@ -52,9 +54,10 @@ export const AIRCRAFT_PRESETS: AircraftLimits[] = [
     minTempF: -4,
     maxTempF: 122,
     maxDensityAltFt: 10000,
+    windIsGuide: true,
     ipRating: 'IP43',
     source:
-      'Freefly Alta X specs (freeflysystems.com/alta-x/specs, Alta X Gen2 handbook): operates -20 to 50 C, tested to IP43 (light rain). Freefly publishes no wind limit; 10 m/s is copied from the Astro guidance as a cautious placeholder. Ceiling depends on payload weight; 10,000 ft is a placeholder.',
+      'Freefly Alta X specs (freeflysystems.com/alta-x/specs, Alta X Gen2 handbook): operates -20 to 50 C, tested to IP43 (light rain). Freefly publishes no wind limit. 10 m/s is the Astro guidance, used here as a caution point only (FFS pilots have flown the Alta X in gusts near 30 mph); wind above it is a caution, not a no-go. Ceiling depends on payload weight; 10,000 ft is a placeholder.',
   },
   {
     id: 'flir-siras',

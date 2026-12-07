@@ -126,11 +126,17 @@ export function tafPeriodsFor(taf: Taf, s: number, e: number): { prevailing: Taf
 
 const isObsCurrent = (ctx: WeatherContext) => ctx.start.getTime() - ctx.now.getTime() <= OBS_WINDOW_MS && ctx.end.getTime() >= ctx.now.getTime() - 36e5;
 
-function windWord(speed: number, limit: number): Status {
-  if (speed > limit) return 'stop';
-  if (speed >= limit * WIND_CAUTION_SHARE) return 'caution';
+function windWord(speed: number, a: AircraftLimits): Status {
+  if (speed > a.maxWindMph) return a.windIsGuide ? 'caution' : 'stop';
+  if (speed >= a.maxWindMph * WIND_CAUTION_SHARE) return 'caution';
   return 'clear';
 }
+
+/** Detail line for a wind over a guide value (no published limit). */
+const overGuide = (speed: number, a: AircraftLimits) =>
+  a.windIsGuide && speed > a.maxWindMph
+    ? `Above the ${mph(a.maxWindMph)} caution point for the ${a.name}. The manufacturer publishes no wind limit, so this is not a no-go; judge the aircraft's handling.`
+    : undefined;
 
 function forecastReaches(data: WeatherData, ctx: WeatherContext): boolean {
   const e = ctx.end.getTime();
@@ -203,13 +209,13 @@ export function checkSurfaceWind(ctx: WeatherContext, data: WeatherData): CheckR
   const gust = g ? maxOf(overlapping(g.gustMph, s, e)) : null;
   if (wind != null) {
     const top = Math.max(wind, gust ?? 0);
-    const st = windWord(top, lim);
+    const st = windWord(top, ctx.aircraft);
     statuses.push(st);
     summary = `Forecast up to ${mph(wind)}${gust != null && gust > wind ? `, gusts ${mph(gust)}` : ''}. ${ctx.aircraft.name} limit ${mph(lim)}.`;
     findings.push({
       status: st,
       text: `NWS point forecast for the window: wind up to ${mph(wind)}${gust != null ? `, gusts up to ${mph(gust)}` : ''} (10 m above ground).`,
-      detail: st === 'stop' ? `Above the ${ctx.aircraft.name} limit of ${mph(lim)}. Wait for lighter wind or change aircraft.` : st === 'caution' ? `Within ${Math.round((1 - WIND_CAUTION_SHARE) * 100)}% of the ${mph(lim)} limit. Plan for less endurance and a downwind recovery.` : undefined,
+      detail: overGuide(top, ctx.aircraft) ?? (st === 'stop' ? `Above the ${ctx.aircraft.name} limit of ${mph(lim)}. Wait for lighter wind or change aircraft.` : st === 'caution' ? `Within ${Math.round((1 - WIND_CAUTION_SHARE) * 100)}% of the ${mph(lim)} limit. Plan for less endurance and a downwind recovery.` : undefined),
     });
     if (gust != null && gust - wind >= GUST_SPREAD_CAUTION_MPH) {
       statuses.push('caution');
@@ -223,7 +229,7 @@ export function checkSurfaceWind(ctx: WeatherContext, data: WeatherData): CheckR
     if (m.wspdKt != null) {
       const w = ktToMph(m.wspdKt);
       const gs = m.wgstKt != null ? ktToMph(m.wgstKt) : null;
-      const st = windWord(Math.max(w, gs ?? 0), lim);
+      const st = windWord(Math.max(w, gs ?? 0), ctx.aircraft);
       statuses.push(st);
       findings.push({
         status: st,
@@ -268,17 +274,18 @@ export function checkWindAloft(ctx: WeatherContext, data: WeatherData): CheckRes
       }
     }
     if (top.speed >= 0) {
-      const st = windWord(top.gust, lim);
+      const st = windWord(top.gust, ctx.aircraft);
       const findings: Finding[] = [
         {
           status: st,
           text: `Model wind at ${ctx.altitudeFt} ft: up to ${mph(top.speed)}${top.dir != null ? ` from ${compass(top.dir)} (${Math.round(top.dir)}°)` : ''}, gusts near ${mph(top.gust)}, around ${fmtTime(new Date(top.t), ctx.timeZone)}.`,
           detail:
-            st === 'stop'
+            overGuide(top.gust, ctx.aircraft) ??
+            (st === 'stop'
               ? `Above the ${ctx.aircraft.name} limit of ${mph(lim)}. Fly lower, wait, or change aircraft.`
               : st === 'caution'
                 ? `Within ${Math.round((1 - WIND_CAUTION_SHARE) * 100)}% of the ${mph(lim)} limit. Wind at altitude is often much stronger than on the ground; check return-to-home into the wind.`
-                : 'Wind usually strengthens with height. Watch the aircraft\'s wind warnings in flight.',
+                : 'Wind usually strengthens with height. Watch the aircraft\'s wind warnings in flight.'),
         },
       ];
       if (top.spread >= GUST_SPREAD_CAUTION_MPH) findings.push({ status: 'caution', text: `Gust spread ${mph(top.spread)} near the surface: expect bumpy air on climb-out and landing.` });
@@ -299,7 +306,7 @@ export function checkWindAloft(ctx: WeatherContext, data: WeatherData): CheckRes
   if (wind != null) {
     const est = powerLawWind(wind, 10, hM);
     const estG = Math.max(est, gust != null ? powerLawWind(gust, 10, hM) : est);
-    const st = windWord(estG, lim);
+    const st = windWord(estG, ctx.aircraft);
     return {
       ...base,
       status: st === 'clear' ? 'caution' : st,

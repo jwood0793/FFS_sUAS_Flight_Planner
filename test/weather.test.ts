@@ -269,6 +269,16 @@ describe('weather checks', () => {
     expect(checkSurfaceWind(ctx(), data({ grid: { ...g, gustMph: [iv(lim * 0.85)] } })).status).toBe('caution');
   });
 
+  it('wind over a guide value (no published limit, Alta X) is a caution, not a no-go', () => {
+    const alta = AIRCRAFT_PRESETS.find((a) => a.id === 'freefly-alta-x')!;
+    const g = data().grid!;
+    const c = checkSurfaceWind(ctx({ aircraft: alta }), data({ grid: { ...g, gustMph: [iv(30)] } }));
+    expect(c.status).toBe('caution');
+    expect(c.findings[0].detail).toMatch(/not a no-go/);
+    const astro = AIRCRAFT_PRESETS.find((a) => a.id === 'freefly-astro')!;
+    expect(checkSurfaceWind(ctx({ aircraft: astro }), data({ grid: { ...g, gustMph: [iv(30)] } })).status).toBe('stop');
+  });
+
   it('wind at altitude uses the model and adds the surface gust spread', () => {
     const lim = DEFAULT_AIRCRAFT.maxWindMph;
     const c = checkWindAloft(ctx(), data({ model: { hours: [hour(NOW.getTime(), 10, lim - 4, 18)] } }));
