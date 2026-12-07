@@ -7,13 +7,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: |
-          for d in 26_Nov_2026 29_Oct_2026; do
-            u="https://nfdc.faa.gov/webContent/28DaySub/extra/${d}_CSV.zip"
-            echo "== $u"; curl -sSL -o csv.zip -w "%{http_code} %{size_download}\n" "$u" || true
-            if unzip -l csv.zip >/dev/null 2>&1; then unzip -l csv.zip | grep -i mtr; unzip -o -q csv.zip 'MTR*' -d mtr || true; break; fi
-          done
-          ls -la mtr || true
-          for f in mtr/*.csv; do echo "=== $f $(wc -l < $f)"; head -4 "$f"; done
-          grep -i 'VR1006\|"1006"' mtr/*.csv | head -20
-          echo "== TFR"; curl -sS -o tfr.json -w "%{http_code} %{size_download}\n" "https://tfr.faa.gov/geoserver/TFR/ows?service=WFS&version=1.1.0&request=GetFeature&typeName=TFR:V_TFR_LOC&outputFormat=application/json&srsname=EPSG:4326"; head -c 400 tfr.json; echo
-          curl -sSI "https://tfr.faa.gov/geoserver/TFR/ows?service=WFS&version=1.1.0&request=GetCapabilities" -H "Origin: https://jwood0793.github.io" | head -20
+          curl -sSL -o csv.zip https://nfdc.faa.gov/webContent/28DaySub/extra/26_Nov_2026_CSV.zip
+          unzip -o -q csv.zip 'MTR*' -d mtr
+          echo "== VR1006 width"; grep '"1006"' mtr/MTR_WDTH.csv
+          echo "== VR1006 pts"; grep '"VR","1006"' mtr/MTR_PT.csv | cut -d, -f5-8 
+          echo "== width samples"; awk 'NR%9==2' mtr/MTR_WDTH.csv | cut -d, -f2,3,5,6- | head -150
+          echo "== segtext samples"; cut -d, -f8 mtr/MTR_PT.csv | sort | uniq -c | sort -rn | head -40
+          cut -d, -f8 mtr/MTR_PT.csv | sort -u | awk 'NR%40==0' | head -60
+          echo "== type counts"; cut -d, -f2 mtr/MTR_BASE.csv | sort | uniq -c
+          echo "== empty coords"; awk -F, '$13==""' mtr/MTR_PT.csv | head -5
