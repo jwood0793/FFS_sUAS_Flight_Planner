@@ -561,7 +561,7 @@ export function checkPrecip(ctx: WeatherContext, data: WeatherData): CheckResult
       findings.push({
         status: noIp || (pop ?? 0) >= 50 ? 'caution' : 'clear',
         text: `${wet.length ? wet.map(wxLabel).join(', ') : 'Precipitation possible'}${pop != null ? `, ${pct(pop)} chance` : ''}.`,
-        detail: noIp ? `${ctx.aircraft.name} has no water resistance rating. Do not fly in rain.` : `${ctx.aircraft.name} is rated ${ctx.aircraft.ipRating} (splash resistant, not waterproof). Avoid heavy rain.`,
+        detail: noIp ? `${ctx.aircraft.name} has no water resistance rating. Do not fly in rain.` : `${ctx.aircraft.name} is rated for ${ctx.aircraft.ipRating}, which is not waterproof. Avoid heavy rain.`,
       });
     }
     const fog = wx.get('fog') ?? wx.get('freezing_fog');

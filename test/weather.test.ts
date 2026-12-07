@@ -335,8 +335,8 @@ describe('weather checks', () => {
   it('rain is a caution for an aircraft without a water rating', () => {
     const g = data().grid!;
     const wet = { ...g, popPct: [iv(40)], weather: [{ ...iv(0), value: [{ coverage: 'chance', weather: 'rain_showers', intensity: null }] }] };
-    const m3e = AIRCRAFT_PRESETS.find((a) => a.id === 'dji-m3e')!;
-    expect(checkPrecip(ctx({ aircraft: m3e }), data({ grid: wet })).status).toBe('caution');
+    const other = AIRCRAFT_PRESETS.find((a) => a.id === 'custom')!;
+    expect(checkPrecip(ctx({ aircraft: other }), data({ grid: wet })).status).toBe('caution');
     expect(checkPrecip(ctx(), data({ grid: wet })).status).toBe('clear'); // X10 is IP55, 40% chance
   });
 

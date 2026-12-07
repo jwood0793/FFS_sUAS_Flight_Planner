@@ -1,10 +1,11 @@
 /**
  * Aircraft weather limits for the weather check (scope C3 and C5).
  *
- * The FFS fleet list and FFS's own limits are still an open question in the
- * scope doc, so these presets are manufacturer published specs only. The
- * pilot can edit any value, and should use the lower of the manufacturer
- * limit and any FFS limit once one exists.
+ * Presets are the FFS fleet James listed on Dec 6, 2026 (Skydio X10,
+ * Freefly Astro, Freefly Alta X, Teledyne FLIR SIRAS), using manufacturer
+ * published limits. FFS has not set its own limits yet. The pilot can edit
+ * any value, and should use the lower of the manufacturer limit and any FFS
+ * limit once one exists.
  */
 
 export interface AircraftLimits {
@@ -34,34 +35,37 @@ export const AIRCRAFT_PRESETS: AircraftLimits[] = [
     source: 'Skydio X10 technical specs (skydio.com/x10/technical-specs): max gust handling 12.8 m/s, operating -20 to 45 C, 15,000 ft density altitude, IP55.',
   },
   {
-    id: 'dji-m30t',
-    name: 'DJI Matrice 30T',
-    maxWindMph: 33.5,
+    id: 'freefly-astro',
+    name: 'Freefly Astro',
+    maxWindMph: 22.4,
     minTempF: -4,
     maxTempF: 122,
-    maxDensityAltFt: 22966,
-    ipRating: 'IP55',
-    source: 'DJI Matrice 30 series specs: max wind resistance 15 m/s, operating -20 to 50 C, max service ceiling 7,000 m, IP55. Confirm against your aircraft manual.',
+    maxDensityAltFt: 10000,
+    ipRating: 'moderate rain (3 mm/hr)',
+    source:
+      'Freefly Astro Pilot\'s Operating Handbook, Limitations (docs.freeflysystems.com): "Operating Astro at winds greater than 8-10 m/s can be dangerous" (limit set to 10 m/s, so the caution starts near 8 m/s); operates -20 to 50 C; moderate rain about 3 mm/hr. Ceiling depends on payload weight; 10,000 ft is a placeholder.',
   },
   {
-    id: 'dji-m350',
-    name: 'DJI Matrice 350 RTK',
-    maxWindMph: 26.8,
+    id: 'freefly-alta-x',
+    name: 'Freefly Alta X',
+    maxWindMph: 22.4,
     minTempF: -4,
     maxTempF: 122,
-    maxDensityAltFt: 22966,
-    ipRating: 'IP55',
-    source: 'DJI Matrice 350 RTK specs: max wind resistance 12 m/s, operating -20 to 50 C, max service ceiling 7,000 m, IP55. Confirm against your aircraft manual.',
+    maxDensityAltFt: 10000,
+    ipRating: 'IP43',
+    source:
+      'Freefly Alta X specs (freeflysystems.com/alta-x/specs, Alta X Gen2 handbook): operates -20 to 50 C, tested to IP43 (light rain). Freefly publishes no wind limit; 10 m/s is copied from the Astro guidance as a cautious placeholder. Ceiling depends on payload weight; 10,000 ft is a placeholder.',
   },
   {
-    id: 'dji-m3e',
-    name: 'DJI Mavic 3 Enterprise / 3T',
-    maxWindMph: 26.8,
+    id: 'flir-siras',
+    name: 'Teledyne FLIR SIRAS',
+    maxWindMph: 22.4,
     minTempF: 14,
     maxTempF: 104,
-    maxDensityAltFt: 19685,
-    ipRating: '',
-    source: 'DJI Mavic 3 Enterprise specs: max wind resistance 12 m/s, operating -10 to 40 C, max takeoff altitude 6,000 m, no IP rating. Confirm against your aircraft manual.',
+    maxDensityAltFt: 10000,
+    ipRating: 'IP54',
+    source:
+      'SIRAS Standard Bundle User Manual rev 17 (Teledyne FLIR, 2024), Table 2.B: max wind resistance 10 m/s hovering, operating -10 to 40 C, IP54. No service ceiling is listed; 10,000 ft is a placeholder.',
   },
   {
     id: 'custom',
