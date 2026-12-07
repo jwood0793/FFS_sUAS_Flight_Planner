@@ -387,7 +387,7 @@ export function frequencyPlan(x: FreqInput, data: FreqFile | null): FreqPlan {
   const dataNote = data
     ? `FAA NASR frequency file, cycle ${data.effective ?? data.cycle ?? 'unknown'}. Civil VHF only (118-137 MHz); military UHF is left out.`
     : '';
-  return { groups, dataNote, missing: data ? undefined : 'The FAA frequency list is not on this device yet. Run the check with a connection, or download the Florida pack on the Data tab.' };
+  return { groups, dataNote, missing: data ? undefined : 'The FAA frequency list is not on this device yet. Run the check with a connection, or download the Florida pack on the Tools tab.' };
 }
 
 /** One line per key frequency, for the brief and the shareable record. */

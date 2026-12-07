@@ -1,3 +1,4 @@
+import { plainError } from './errors';
 import { get, set, del } from 'idb-keyval';
 
 /**
@@ -93,7 +94,7 @@ export async function loadPopulation(signal?: AbortSignal, force = false): Promi
     memo = { grid, source: 'live', savedAt };
     return memo;
   } catch (e) {
-    error = String((e as Error).message ?? e);
+    error = plainError(e);
   }
   try {
     const saved = await get<Saved>(KEY);

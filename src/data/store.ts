@@ -1,3 +1,4 @@
+import { plainError } from './errors';
 import { get, set, del, keys } from 'idb-keyval';
 import type { Feature } from 'geojson';
 import * as turf from '@turf/turf';
@@ -110,10 +111,10 @@ export async function loadLayer(id: DatasetId, bbox: Bbox, signal?: AbortSignal)
         source: 'offline pack',
         fetchedAt: pack.fetchedAt,
         effective: pack.effective,
-        error: String((e as Error).message ?? e),
+        error: plainError(e),
       };
     }
-    return { id, features: null, source: 'unavailable', fetchedAt: null, effective: null, error: String((e as Error).message ?? e) };
+    return { id, features: null, source: 'unavailable', fetchedAt: null, effective: null, error: plainError(e) };
   }
 }
 

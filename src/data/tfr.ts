@@ -1,3 +1,4 @@
+import { plainError } from './errors';
 import { get, set } from 'idb-keyval';
 import type { Feature } from 'geojson';
 import { TFR_DATA_PATH } from './sources';
@@ -48,7 +49,7 @@ export async function loadTfrs(signal?: AbortSignal): Promise<TfrSnapshot> {
     }
     return snap;
   } catch (e) {
-    const msg = String((e as Error).message ?? e);
+    const msg = plainError(e);
     let saved: TfrSnapshot | undefined;
     try {
       saved = await get<TfrSnapshot>(KEY);

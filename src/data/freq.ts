@@ -1,3 +1,4 @@
+import { plainError } from './errors';
 import { get, set, del } from 'idb-keyval';
 
 /**
@@ -96,7 +97,7 @@ export async function loadFrequencies(signal?: AbortSignal, force = false): Prom
     memo = { data, source: 'live', savedAt, error: data.error };
     return memo;
   } catch (e) {
-    error = String((e as Error).message ?? e);
+    error = plainError(e);
   }
   try {
     const saved = await get<{ data: FreqFile; savedAt: string }>(KEY);

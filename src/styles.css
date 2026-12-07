@@ -192,3 +192,82 @@ details.suggest > summary { cursor: pointer; color: var(--brand-2); font-weight:
 p.hint.err { color: var(--stop, #b3261e); }
 p.hint.warn { color: var(--caution, #8a5a00); }
 #alt-tool h3 { font-size: 16px; margin: 14px 0 4px; }
+
+/* ---------- Field usability (map size, action bar, jump row, data age) ---------- */
+.top-right { display: flex; align-items: center; gap: 6px; }
+.net.age { background: rgba(255, 255, 255, 0.16); }
+.net.age.stale { background: #8a5a00; }
+.map-size {
+  min-height: 36px; padding: 4px 10px; font: inherit; font-size: 13px; font-weight: 700;
+  border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.5); background: transparent; color: #fff;
+}
+body.map-small .map { flex: 0 0 26%; min-height: 120px; }
+body.map-off .map { display: none; }
+@media (min-width: 900px) {
+  .map-size { display: none; }
+  body.map-small .map, body.map-off .map { display: block; flex: 1 1 auto; }
+}
+@media (max-width: 480px) {
+  .brand .long, .top-right .long { display: none; }
+  .top-right .net { font-size: 12px; padding: 3px 8px; }
+}
+@media (max-width: 340px) {
+  .brand > span { display: none; }
+}
+
+.actionbar {
+  display: flex; gap: 8px; padding: 8px 12px calc(env(safe-area-inset-bottom) + 8px);
+  border-top: 1px solid var(--line); background: var(--panel);
+}
+.actionbar .btn.primary { flex: 1; }
+.actionbar .btn { min-height: 52px; }
+
+/* Leaflet zoom buttons sized for gloved fingers */
+.map .leaflet-bar a, .map.leaflet-touch .leaflet-bar a { width: 44px; height: 44px; line-height: 44px; font-size: 22px; }
+.map .leaflet-control-zoom-in, .map .leaflet-control-zoom-out { font-size: 24px; }
+
+/* Foldable Area sections */
+details.fold { border-top: 1px solid var(--line); margin-top: 6px; }
+details.fold > summary { list-style: none; cursor: pointer; padding: 10px 0 8px; min-height: 48px; }
+details.fold > summary::-webkit-details-marker { display: none; }
+details.fold > summary h2 { display: flex; align-items: center; gap: 8px; margin: 0; }
+details.fold > summary h2::before {
+  content: ''; flex: none; width: 0; height: 0; border-style: solid; border-width: 6px 0 6px 9px;
+  border-color: transparent transparent transparent var(--muted); transition: transform 0.15s;
+}
+details.fold[open] > summary h2::before { transform: rotate(90deg); }
+details.fold > summary h2 .why { margin-left: auto; }
+.fold-sum { display: block; color: var(--muted); font-size: 14px; margin: 2px 0 0 17px; }
+details.fold[open] > summary .fold-sum { display: none; }
+
+/* Checks: jump row and problems-first list */
+.jump {
+  position: sticky; top: -12px; z-index: 5; display: flex; gap: 6px; overflow-x: auto;
+  margin: 0 -14px 8px; padding: 8px 14px; background: var(--panel); border-bottom: 1px solid var(--line);
+  scrollbar-width: none;
+}
+.jump::-webkit-scrollbar { display: none; }
+.jump-btn {
+  flex: none; min-height: 40px; padding: 6px 12px; font: inherit; font-size: 15px; font-weight: 600;
+  border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--text);
+}
+.jump-n { display: inline-block; min-width: 20px; padding: 0 6px; margin-left: 2px; border-radius: 999px; background: var(--caution-bg); color: var(--caution); font-size: 13px; font-weight: 700; }
+#tab-checks h2[id], #tab-checks details.card { scroll-margin-top: 64px; }
+ul.issues { list-style: none; padding: 0; margin: 0 0 8px; }
+ul.issues li { margin: 6px 0; }
+button.issue {
+  width: 100%; display: flex; gap: 10px; align-items: flex-start; text-align: left; min-height: 48px;
+  padding: 8px 10px; font: inherit; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--text);
+}
+button.issue .chip { flex: none; margin-top: 2px; }
+.issue-text { display: flex; flex-direction: column; min-width: 0; }
+
+/* Data age / offline cue */
+.fresh { margin: 0 0 8px; }
+.fresh-line { font-size: 14px; color: var(--muted); margin: 4px 0; }
+.fresh-line.caution, .fresh-line.stop { border-radius: 10px; padding: 8px 10px; font-size: 15px; }
+.fresh-line.caution { background: var(--caution-bg); color: var(--caution); }
+.fresh-line.stop { background: var(--stop-bg); color: var(--stop); }
+.fresh-line .btn.small { margin: 4px 0 0; }
+button.linkish { background: none; border: 0; padding: 4px 0; font: inherit; color: var(--brand-2); text-decoration: underline; cursor: pointer; min-height: 32px; }
+@media (prefers-color-scheme: dark) { button.linkish { color: #7fd39b; } }
