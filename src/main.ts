@@ -23,6 +23,10 @@ import { populationReport, type PopulationReport } from './checks/population';
 import { briefText, briefHtml } from './brief/brief';
 import { loadFrequencies, frequenciesSaved, type FreqResult } from './data/freq';
 import { frequencyPlan, type FreqPlan } from './checks/frequencies';
+import { parseAltimeterSetting, altimeterReport, nearestAltimeter, settingErrorFt, mslToAgl, aglToMsl, hpaToInHg } from './weather/altimeter';
+import { groundElevation } from './data/elevation';
+import { cToF } from './weather/physics';
+import { STATION_RANGE_NM } from './checks/weather';
 
 const STORE_KEY = 'ffs-plan-v1';
 
@@ -37,6 +41,7 @@ function loadPlan(): Plan {
         aircraft: { ...DEFAULT_PLAN.aircraft, ...(saved.aircraft ?? {}) },
         brief: { ...structuredClone(DEFAULT_PLAN.brief), ...(saved.brief ?? {}) },
         crewed: { ...structuredClone(DEFAULT_PLAN.crewed), ...(saved.crewed ?? {}) },
+        altimeter: { ...DEFAULT_PLAN.altimeter, ...(saved.altimeter ?? {}) },
       };
     }
   } catch {
@@ -483,6 +488,7 @@ async function run() {
     weather = w;
     population = p;
     freqData = fq;
+    prefillAltimeter();
     mapView.drawReport(result.report);
   } catch (e) {
     $('#tab-checks').innerHTML = `<div class="banner unknown">Check failed: ${esc((e as Error).message)}</div>`;
@@ -534,6 +540,8 @@ function renderChecks() {
     <h2>Weather <button class="btn small" id="wx-refresh" ${weatherLoading ? 'disabled' : ''}>${weatherLoading ? 'Refreshing…' : 'Refresh weather'}</button></h2>
     <p class="hint">For ${win.startSet ? '' : 'now, '}${esc(win.start.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }))} ${esc(fmtTime(win.start, tz))} to ${esc(fmtTime(win.end, tz))}, ${esc(plan.aircraft.name)}.${weather ? ` Weather loaded ${esc(fmtTime(new Date(weather.fetchedAt), tz))}.` : ''}</p>
     ${wxCards}
+    <h2>Altimeter <button class="why inline" data-rules="FAA-altimeter,CFR-107.51" aria-label="How the altimeter numbers are worked out">Why?</button></h2>
+    <div id="alt-tool"></div>
     <h2>Crewed aircraft</h2>
     ${cr ? card(cr, 0, 'c') : ''}
     <h2>Airspace and hazards</h2>
@@ -543,6 +551,7 @@ function renderChecks() {
     <p class="disclaimer">This tool advises. The RPIC keeps final authority for the flight and must confirm airspace, TFRs and NOTAMs from official FAA sources before launch (POL III.2.a).</p>
   `;
   bindWhy($('#tab-checks'));
+  renderAltimeter();
   document.getElementById('wx-refresh')?.addEventListener('click', refreshWeather);
   document.querySelectorAll<HTMLLIElement>('.findings li[data-g="c"]').forEach((li) =>
     li.addEventListener('click', () => mapView.highlight(cr?.findings[Number(li.dataset.f)]?.shape)),
@@ -671,11 +680,186 @@ async function refreshWeather() {
   renderChecks();
   try {
     weather = await loadWeather(geo.center);
+    prefillAltimeter();
   } catch {
     /* keep the last copy */
   } finally {
     weatherLoading = false;
     renderChecks();
+  }
+}
+
+// ---------- Manual altimeter ----------
+/** Ground elevations looked up for LRZ pins, by "lon,lat". */
+const lrzGround = new Map<string, { ft: number; assumed: boolean } | 'loading'>();
+
+/** The METAR the altimeter tool would use, if any. */
+function altimeterMetar() {
+  return weather && geo ? nearestAltimeter(weather.stations.metars, geo.center, STATION_RANGE_NM) : null;
+}
+
+const zTime = (t: number) => new Date(t).toISOString().slice(11, 16).replace(':', '') + 'Z';
+
+/**
+ * Fill the setting, temperature and dew point from the nearest METAR. Values
+ * the pilot typed by hand stay unless force is set (the "Use METAR" button).
+ */
+function prefillAltimeter(force = false) {
+  const a = plan.altimeter;
+  const m = altimeterMetar();
+  if (!m) return;
+  const from = `${m.id} METAR ${zTime(m.obsTime)}`;
+  if (force || a.settingFrom || !a.setting.trim()) {
+    a.setting = hpaToInHg(m.hpa).toFixed(2);
+    a.settingFrom = from;
+  }
+  if (m.tempC != null && (force || a.tempFrom || a.tempF == null)) {
+    a.tempF = Math.round(cToF(m.tempC));
+    a.dewF = m.dewC != null ? Math.round(cToF(m.dewC)) : null;
+    a.tempFrom = from;
+  }
+  savePlan();
+}
+
+/** Ground elevation for the altimeter tool: value, where it came from, and whether it is a fallback. */
+function altimeterGround(): { ft: number | null; label: string; assumed: boolean; loading?: boolean } {
+  const a = plan.altimeter;
+  if (a.groundAt === 'manual') return { ft: a.manualGroundFt, label: 'typed in', assumed: false };
+  if (typeof a.groundAt === 'number') {
+    const pin = plan.lrz[a.groundAt];
+    if (pin) {
+      const key = `${pin.at[0]},${pin.at[1]}`;
+      const g = lrzGround.get(key);
+      if (g === 'loading') return { ft: null, label: `${pin.name}, looking up…`, assumed: false, loading: true };
+      if (g) return { ft: g.ft, label: g.assumed ? `${pin.name}, no connection: assumed Florida's highest ground` : `${pin.name}, USGS`, assumed: g.assumed };
+      lrzGround.set(key, 'loading');
+      groundElevation(pin.at)
+        .then((r) => lrzGround.set(key, { ft: r.ft, assumed: r.source === 'assumed' }))
+        .catch(() => lrzGround.delete(key))
+        .finally(() => renderAltimeter());
+      return { ft: null, label: `${pin.name}, looking up…`, assumed: false, loading: true };
+    }
+  }
+  if (!result) return { ft: null, label: '', assumed: false };
+  return {
+    ft: result.groundFt,
+    label: result.groundAssumed ? "area center, no connection: assumed Florida's highest ground" : 'area center, USGS',
+    assumed: result.groundAssumed,
+  };
+}
+
+const ft = (v: number) => `${Math.round(v).toLocaleString('en-US')} ft`;
+
+function renderAltimeter() {
+  const root = document.getElementById('alt-tool');
+  if (!root) return;
+  const a = plan.altimeter;
+  if (typeof a.groundAt === 'number' && !plan.lrz[a.groundAt]) a.groundAt = 'center';
+  const parsed = a.setting.trim() ? parseAltimeterSetting(a.setting) : null;
+  const ground = altimeterGround();
+  const m = altimeterMetar();
+  const groundOpts: [string, string][] = [
+    ['center', 'Flight area center'],
+    ...plan.lrz.map((l, i) => [String(i), l.name] as [string, string]),
+    ['manual', 'Type it in'],
+  ];
+
+  let out = '';
+  const notes: string[] = [];
+  if (parsed?.ok && ground.ft != null) {
+    const r = altimeterReport({ settingHpa: parsed.hpa, tempF: a.tempF, dewF: a.tempF == null ? null : a.dewF, groundFt: ground.ft, maxAglFt: plan.altitudeFt });
+    const daCeil = plan.aircraft.maxDensityAltFt;
+    const daCls = r.densityAltTopFt == null ? '' : r.densityAltTopFt > daCeil ? 'stop' : r.densityAltTopFt > daCeil * 0.8 ? 'caution' : '';
+    out = `<dl class="kv">
+      <dt>Altimeter setting</dt><dd>${r.settingInHg.toFixed(2)} inHg (${r.settingHpa.toFixed(1)} hPa)</dd>
+      <dt>Ground elevation</dt><dd>${ft(ground.ft)} MSL</dd>
+      <dt>Station pressure</dt><dd>${r.stationInHg.toFixed(2)} inHg (${r.stationHpa.toFixed(1)} hPa)</dd>
+      <dt>Pressure altitude, ground</dt><dd>${ft(r.pressureAltFt)}</dd>
+      <dt>Pressure altitude, ${plan.altitudeFt} ft AGL</dt><dd>${ft(r.pressureAltTopFt)}</dd>
+      ${
+        r.densityAltGroundFt != null
+          ? `<dt>Temperature</dt><dd>${Math.round(a.tempF!)}°F (standard ${Math.round(r.isaTempF)}°F, ${r.tempDevF! >= 0 ? '+' : ''}${Math.round(r.tempDevF!)}°F)</dd>
+             <dt>Density altitude, ground</dt><dd>${ft(Math.round(r.densityAltGroundFt / 10) * 10)}</dd>
+             <dt>Density altitude, ${plan.altitudeFt} ft AGL</dt><dd>${daCls ? `<span class="chip ${daCls}">${ft(Math.round(r.densityAltTopFt! / 10) * 10)}</span>` : ft(Math.round(r.densityAltTopFt! / 10) * 10)}</dd>`
+          : '<dt>Density altitude</dt><dd>enter a temperature</dd>'
+      }
+      <dt><strong>Max altitude</strong></dt><dd><strong>${plan.altitudeFt} ft AGL = ${ft(r.maxMslFt)} MSL</strong></dd>
+    </dl>`;
+    if (daCls) notes.push(`Density altitude at ${plan.altitudeFt} ft AGL is ${daCls === 'stop' ? 'above' : 'near'} the ${plan.aircraft.name} ceiling of ${daCeil.toLocaleString('en-US')} ft.`);
+    if (m && a.settingFrom === '') {
+      const err = settingErrorFt(parsed.hpa, m.hpa, ground.ft);
+      if (Math.abs(err) >= 20)
+        notes.push(`${m.id} reports ${hpaToInHg(m.hpa).toFixed(2)} inHg. Your setting would make an altimeter read about ${Math.abs(Math.round(err / 10) * 10)} ft ${err > 0 ? 'high' : 'low'} compared with it.`);
+    }
+    if (ground.assumed) notes.push('No ground elevation from USGS, so MSL and pressure altitude figures use 345 ft. Type the ground in if you know it.');
+  } else if (parsed && !parsed.ok) {
+    out = `<p class="hint err" role="alert">${esc(parsed.error)}</p>`;
+  } else if (ground.loading) {
+    out = '<p class="hint">Looking up the ground elevation…</p>';
+  } else if (ground.ft == null) {
+    out = `<p class="hint">${a.groundAt === 'manual' ? 'Enter the ground elevation.' : 'Run the checks to look up the ground, or type it in.'}</p>`;
+  } else {
+    out = '<p class="hint">Enter the altimeter setting from the nearest METAR, ATIS/AWOS or a local reading.</p>';
+  }
+  if (m && Date.now() - m.obsTime > 90 * 60000) notes.push(`The ${m.id} report is ${Math.round((Date.now() - m.obsTime) / 60000)} minutes old. Get a current setting if the weather is changing.`);
+
+  const srcLine = [
+    a.settingFrom ? `Setting from ${a.settingFrom}${m ? ` (${m.nm < 1 ? 'on site' : `${Math.round(m.nm)} NM away`})` : ''}.` : a.setting ? 'Setting typed in.' : '',
+    a.tempF != null ? (a.tempFrom ? `Temperature from ${a.tempFrom}.` : 'Temperature typed in.') : '',
+    ground.label ? `Ground: ${ground.label}.` : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+  const g = ground.ft;
+  root.innerHTML = `
+    <div class="grid2">
+      <label class="field">Altimeter setting (inHg or hPa)<input id="alt-set" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="30.02" value="${esc(a.setting)}" /></label>
+      ${select('alt-ground', 'Ground at', String(a.groundAt), groundOpts)}
+      <label class="field">Temperature (°F)<input id="alt-temp" type="number" inputmode="numeric" step="1" value="${a.tempF ?? ''}" /></label>
+      <label class="field">Dew point (°F, optional)<input id="alt-dew" type="number" inputmode="numeric" step="1" value="${a.dewF ?? ''}" /></label>
+      <label class="field ${a.groundAt === 'manual' ? '' : 'hidden'}">Ground elevation (ft MSL)<input id="alt-gft" type="number" inputmode="numeric" step="1" value="${a.manualGroundFt ?? ''}" /></label>
+    </div>
+    ${m && (a.settingFrom === '' || a.tempFrom === '') && (a.setting || a.tempF != null) ? `<div class="row"><button class="btn small" id="alt-metar">Use ${esc(m.id)} METAR (${hpaToInHg(m.hpa).toFixed(2)})</button></div>` : ''}
+    ${srcLine ? `<p class="hint">${esc(srcLine)}</p>` : ''}
+    ${out}
+    ${notes.map((n) => `<p class="hint warn">${esc(n)}</p>`).join('')}
+    <h3>Convert MSL and AGL</h3>
+    <div class="grid2">
+      <label class="field">Altitude (ft MSL)<input id="alt-msl" type="number" inputmode="numeric" step="10" ${g == null ? 'disabled' : ''} /></label>
+      <label class="field">Height above ground (ft AGL)<input id="alt-agl" type="number" inputmode="numeric" step="10" ${g == null ? 'disabled' : ''} /></label>
+    </div>
+    <p class="hint">For a TFR, MOA or crewed aircraft altitude given in MSL. Crewed pilots on this altimeter setting read MSL. Your drone shows height above the takeoff point, so it matches AGL only where the ground is level with the launch site.</p>
+  `;
+  const set = (id: string, apply: (v: string) => void) =>
+    document.getElementById(id)?.addEventListener('change', (e) => {
+      apply((e.target as HTMLInputElement).value);
+      savePlan();
+      renderAltimeter();
+    });
+  const num = (v: string) => (v.trim() === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+  set('alt-set', (v) => {
+    a.setting = v.trim();
+    a.settingFrom = '';
+  });
+  set('alt-temp', (v) => {
+    a.tempF = num(v);
+    a.tempFrom = '';
+  });
+  set('alt-dew', (v) => {
+    a.dewF = num(v);
+    a.tempFrom = '';
+  });
+  set('alt-gft', (v) => (a.manualGroundFt = num(v)));
+  set('alt-ground', (v) => (a.groundAt = v === 'center' || v === 'manual' ? v : Number(v)));
+  document.getElementById('alt-metar')?.addEventListener('click', () => {
+    prefillAltimeter(true);
+    renderAltimeter();
+  });
+  const msl = document.getElementById('alt-msl') as HTMLInputElement | null;
+  const agl = document.getElementById('alt-agl') as HTMLInputElement | null;
+  if (msl && agl && g != null) {
+    msl.addEventListener('input', () => (agl.value = num(msl.value) == null ? '' : String(Math.round(mslToAgl(Number(msl.value), g)))));
+    agl.addEventListener('input', () => (msl.value = num(agl.value) == null ? '' : String(Math.round(aglToMsl(Number(agl.value), g)))));
   }
 }
 
@@ -713,7 +897,7 @@ function bindWhy(root: HTMLElement) {
 }
 
 function showRules(ids: string[]) {
-  const docName = { COA: `COA ${AUTHORIZATIONS.COA.number}`, CoW: `CoW ${AUTHORIZATIONS.CoW.number}`, POL: 'FFS UAS Policy', OG: "FFS Operator's Guide", CFR: '14 CFR', SORA: 'SORA method', FFS: 'FFS rule', MFR: 'Aircraft limits', NWCG: 'NWCG' };
+  const docName = { COA: `COA ${AUTHORIZATIONS.COA.number}`, CoW: `CoW ${AUTHORIZATIONS.CoW.number}`, POL: 'FFS UAS Policy', OG: "FFS Operator's Guide", CFR: '14 CFR', SORA: 'SORA method', FFS: 'FFS rule', MFR: 'Aircraft limits', NWCG: 'NWCG', FAA: 'FAA guidance' };
   $('#rule-body').innerHTML = ids
     .map((id) => PROVISIONS[id])
     .filter(Boolean)
