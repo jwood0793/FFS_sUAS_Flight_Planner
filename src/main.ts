@@ -1,0 +1,449 @@
+import './styles.css';
+import { MapView, type DrawMode } from './ui/map';
+import { $, esc, download, STATUS_LABEL } from './ui/dom';
+import { DEFAULT_PLAN, planGeometry, runChecks, type Plan, type Geometry, type RunResult } from './plan';
+import { isComplete, type LonLat } from './geo/shapes';
+import { toKml } from './geo/kml';
+import { ftToM, mToFt, mphToMs, fmtNm, mToNm } from './geo/units';
+import { PROVISIONS, AUTHORIZATIONS } from './rules/provisions';
+import { downloadPack, packSummary, clearPack } from './data/store';
+import { DATASETS } from './data/sources';
+import { effectiveEnd } from './data/arcgis';
+import type { CheckResult } from './checks/types';
+
+const STORE_KEY = 'ffs-plan-v1';
+
+function loadPlan(): Plan {
+  try {
+    const raw = localStorage.getItem(STORE_KEY);
+    if (raw) return { ...DEFAULT_PLAN, ...JSON.parse(raw) };
+  } catch {
+    /* storage unavailable */
+  }
+  return structuredClone(DEFAULT_PLAN);
+}
+function savePlan() {
+  try {
+    localStorage.setItem(STORE_KEY, JSON.stringify(plan));
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+let plan = loadPlan();
+let geo: Geometry | null = null;
+let result: RunResult | null = null;
+let running: AbortController | null = null;
+let draftKind: 'polygon' | 'corridor' | null = null;
+let draftPts: LonLat[] = [];
+let corridorWidthFt = plan.shape?.kind === 'corridor' ? Math.round(mToFt(plan.shape.widthM)) : 500;
+let circleRadiusFt = plan.shape?.kind === 'circle' ? Math.round(mToFt(plan.shape.radiusM)) : 1500;
+
+const mapView = new MapView($('#map'));
+
+// ---------- Tabs ----------
+function showTab(name: string) {
+  document.querySelectorAll<HTMLButtonElement>('.tabs button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === name)));
+  for (const t of ['area', 'checks', 'data']) $(`#tab-${t}`).classList.toggle('hidden', t !== name);
+  if (name === 'data') renderData();
+}
+document.querySelectorAll<HTMLButtonElement>('.tabs button').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab!)));
+
+// ---------- Network status ----------
+function renderNet() {
+  const el = $('#net');
+  el.textContent = navigator.onLine ? 'Online' : 'Offline';
+  el.classList.toggle('offline', !navigator.onLine);
+}
+window.addEventListener('online', renderNet);
+window.addEventListener('offline', renderNet);
+renderNet();
+
+// ---------- Geometry ----------
+function recompute(fit = false) {
+  try {
+    geo = isComplete(plan.shape) ? planGeometry(plan) : null;
+  } catch (e) {
+    console.error(e);
+    geo = null;
+  }
+  mapView.drawPlan(plan.shape, geo, plan.lrz, fit);
+  savePlan();
+}
+
+function invalidateResults() {
+  if (result) {
+    result = null;
+    mapView.drawReport(null);
+    renderChecks();
+  }
+}
+
+// ---------- Area tab ----------
+function modeHint(): string {
+  switch (mapView.mode) {
+    case 'circle':
+      return 'Tap the map to set the center (the NOTAM point). Set the radius below.';
+    case 'polygon':
+      return `Tap the map to add corners (${draftPts.length} so far). Tap Finish when done.`;
+    case 'corridor':
+      return `Tap the map to add route waypoints (${draftPts.length} so far). Tap Finish when done.`;
+    case 'lrz':
+      return 'Tap the map to drop a launch/recovery zone pin.';
+    default:
+      return plan.shape ? 'Area drawn. Pick a tool to redraw it, or run the check.' : 'Pick a shape, then tap the map to draw the area you plan to fly.';
+  }
+}
+
+function renderArea() {
+  const b = geo?.buffer;
+  const bufLines = b
+    ? b.parts.map((p) => `<dt>${esc(p.label)}</dt><dd>${Math.round(mToFt(p.meters))} ft</dd>`).join('') +
+      `<dt><strong>Total buffer</strong></dt><dd><strong>${Math.round(mToFt(b.totalM))} ft</strong></dd>`
+    : '';
+  const notam = geo
+    ? `<dt>NOTAM point</dt><dd>${geo.notam.center[1].toFixed(5)}, ${geo.notam.center[0].toFixed(5)}</dd>
+       <dt>NOTAM radius</dt><dd>${(Math.ceil(mToNm(geo.notam.radiusM) * 10) / 10).toFixed(1)} NM (${Math.round(mToFt(geo.notam.radiusM)).toLocaleString('en-US')} ft)</dd>`
+    : '';
+  const pressed = (m: DrawMode) => String(mapView.mode === m);
+  $('#tab-area').innerHTML = `
+    <h2>Flight area</h2>
+    <div class="seg" role="group" aria-label="Drawing tool">
+      <button class="btn" data-mode="circle" aria-pressed="${pressed('circle')}">Circle</button>
+      <button class="btn" data-mode="polygon" aria-pressed="${pressed('polygon')}">Polygon</button>
+      <button class="btn" data-mode="corridor" aria-pressed="${pressed('corridor')}">Route</button>
+      <button class="btn" data-mode="lrz" aria-pressed="${pressed('lrz')}">LRZ pin</button>
+    </div>
+    <p class="hint" id="hint">${esc(modeHint())}</p>
+    <div class="row ${mapView.mode === 'polygon' || mapView.mode === 'corridor' ? '' : 'hidden'}">
+      <button class="btn" id="undo">Undo point</button>
+      <button class="btn primary" id="finish">Finish</button>
+    </div>
+    <div class="row">
+      <label class="field ${plan.shape?.kind === 'circle' || mapView.mode === 'circle' ? '' : 'hidden'}">Radius (ft)
+        <input id="radius" type="number" inputmode="numeric" min="50" step="50" value="${circleRadiusFt}" /></label>
+      <label class="field ${plan.shape?.kind === 'corridor' || mapView.mode === 'corridor' ? '' : 'hidden'}">Route width, total (ft)
+        <input id="width" type="number" inputmode="numeric" min="50" step="50" value="${corridorWidthFt}" /></label>
+    </div>
+    <div class="row">
+      <button class="btn" id="locate">Use my location</button>
+      ${plan.lrz.length ? '<button class="btn" id="clear-lrz">Remove LRZ pins</button>' : ''}
+      ${plan.shape ? '<button class="btn" id="clear">Clear area</button>' : ''}
+    </div>
+
+    <h2>Flight profile</h2>
+    <div class="grid2">
+      <label class="field">Max altitude (ft AGL)<input id="alt" type="number" inputmode="numeric" min="0" max="1000" step="10" value="${plan.altitudeFt}" /></label>
+      <label class="field">Max ground speed (mph)<input id="speed" type="number" inputmode="numeric" min="1" max="100" step="1" value="${Math.round((plan.speedMs * 3600) / 1609.344)}" /></label>
+      <label class="field">Contingency margin (ft, blank = auto)<input id="cv" type="number" inputmode="numeric" min="0" step="10" value="${plan.contingencyOverrideM != null ? Math.round(mToFt(plan.contingencyOverrideM)) : ''}" /></label>
+      <label class="field">Ground-risk buffer (ft, blank = auto)<input id="grb" type="number" inputmode="numeric" min="0" step="10" value="${plan.groundRiskOverrideM != null ? Math.round(mToFt(plan.groundRiskOverrideM)) : ''}" /></label>
+      <label class="field">Crewed aircraft search (NM)<input id="decon" type="number" inputmode="decimal" min="1" max="15" step="1" value="${plan.deconflictNm}" /></label>
+    </div>
+    ${
+      geo
+        ? `<h2>Buffered operating area <button class="why" data-rules="SORA-buffer,COA-I1b">Why?</button></h2>
+           <dl class="kv">${bufLines}</dl>
+           <h2>NOTAM shape <button class="why" data-rules="COA-C2">Why?</button></h2>
+           <dl class="kv">${notam}</dl>`
+        : ''
+    }
+    <div class="row" style="margin-top:16px">
+      <button class="btn primary wide" id="run" ${geo ? '' : 'disabled'}>${running ? 'Checking…' : 'Run airspace check'}</button>
+      <button class="btn wide" id="kml" ${geo ? '' : 'disabled'}>Export KML</button>
+    </div>
+  `;
+
+  document.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach((btn) =>
+    btn.addEventListener('click', () => setMode(btn.dataset.mode as DrawMode)),
+  );
+  $('#locate').addEventListener('click', async () => {
+    try {
+      const at = await mapView.locate();
+      if (mapView.mode === 'circle') handleTap(at);
+    } catch (e) {
+      alertHint(`Location unavailable: ${(e as Error).message}`);
+    }
+  });
+  document.getElementById('undo')?.addEventListener('click', () => {
+    draftPts.pop();
+    mapView.drawDraft(draftKind!, draftPts);
+    $('#hint').textContent = modeHint();
+  });
+  document.getElementById('finish')?.addEventListener('click', finishDraft);
+  document.getElementById('clear')?.addEventListener('click', () => {
+    plan.shape = null;
+    invalidateResults();
+    recompute();
+    renderArea();
+  });
+  document.getElementById('clear-lrz')?.addEventListener('click', () => {
+    plan.lrz = [];
+    recompute();
+    renderArea();
+  });
+  const onNum = (id: string, apply: (v: string) => void) =>
+    $(id).addEventListener('change', (e) => {
+      apply((e.target as HTMLInputElement).value);
+      invalidateResults();
+      recompute();
+      renderArea();
+    });
+  onNum('#radius', (v) => {
+    circleRadiusFt = Math.max(50, Number(v) || 1500);
+    if (plan.shape?.kind === 'circle') plan.shape.radiusM = ftToM(circleRadiusFt);
+  });
+  onNum('#width', (v) => {
+    corridorWidthFt = Math.max(50, Number(v) || 500);
+    if (plan.shape?.kind === 'corridor') plan.shape.widthM = ftToM(corridorWidthFt);
+  });
+  onNum('#alt', (v) => (plan.altitudeFt = Math.max(0, Number(v) || 0)));
+  onNum('#speed', (v) => (plan.speedMs = mphToMs(Math.max(1, Number(v) || 22))));
+  onNum('#cv', (v) => (plan.contingencyOverrideM = v === '' ? null : ftToM(Number(v))));
+  onNum('#grb', (v) => (plan.groundRiskOverrideM = v === '' ? null : ftToM(Number(v))));
+  onNum('#decon', (v) => (plan.deconflictNm = Math.min(15, Math.max(1, Number(v) || 5))));
+  $('#run').addEventListener('click', run);
+  $('#kml').addEventListener('click', exportKml);
+  bindWhy($('#tab-area'));
+}
+
+function alertHint(msg: string) {
+  const h = document.getElementById('hint');
+  if (h) h.textContent = msg;
+}
+
+function setMode(mode: DrawMode) {
+  mapView.setCursor(mapView.mode === mode ? 'none' : mode);
+  draftPts = [];
+  draftKind = mapView.mode === 'polygon' || mapView.mode === 'corridor' ? mapView.mode : null;
+  mapView.clearDraft();
+  renderArea();
+}
+
+function finishDraft() {
+  if (draftKind === 'polygon' && draftPts.length >= 3) {
+    plan.shape = { kind: 'polygon', vertices: [...draftPts] };
+  } else if (draftKind === 'corridor' && draftPts.length >= 2) {
+    plan.shape = { kind: 'corridor', waypoints: [...draftPts], widthM: ftToM(corridorWidthFt) };
+  } else {
+    alertHint(draftKind === 'polygon' ? 'A polygon needs at least 3 corners.' : 'A route needs at least 2 waypoints.');
+    return;
+  }
+  draftPts = [];
+  draftKind = null;
+  mapView.clearDraft();
+  mapView.setCursor('none');
+  invalidateResults();
+  recompute(true);
+  renderArea();
+}
+
+function handleTap(at: LonLat) {
+  switch (mapView.mode) {
+    case 'circle':
+      plan.shape = { kind: 'circle', center: at, radiusM: ftToM(circleRadiusFt) };
+      mapView.setCursor('none');
+      invalidateResults();
+      recompute(true);
+      renderArea();
+      break;
+    case 'polygon':
+    case 'corridor':
+      draftPts.push(at);
+      mapView.drawDraft(mapView.mode, draftPts);
+      alertHint(modeHint());
+      break;
+    case 'lrz':
+      plan.lrz.push({ name: `LRZ ${plan.lrz.length + 1}`, at });
+      mapView.setCursor('none');
+      recompute();
+      renderArea();
+      break;
+  }
+}
+mapView.onTap = handleTap;
+
+// ---------- Run checks ----------
+async function run() {
+  if (!geo || running) return;
+  running = new AbortController();
+  renderArea();
+  showTab('checks');
+  $('#tab-checks').innerHTML = '<p class="hint">Checking FAA airspace, MTR, SUA, TFR, airport and obstacle data…</p>';
+  try {
+    result = await runChecks(plan, geo, running.signal);
+    mapView.drawReport(result.report);
+  } catch (e) {
+    $('#tab-checks').innerHTML = `<div class="banner unknown">Check failed: ${esc((e as Error).message)}</div>`;
+    result = null;
+  } finally {
+    running = null;
+    renderArea();
+    renderChecks();
+  }
+}
+
+function renderChecks() {
+  const chip = $('#overall-chip');
+  if (!result) {
+    chip.classList.add('hidden');
+    if (!running) $('#tab-checks').innerHTML = '<p class="hint">Draw a flight area and tap Run airspace check.</p>';
+    return;
+  }
+  const r = result.report;
+  chip.className = `chip ${r.overall}`;
+  chip.textContent = STATUS_LABEL[r.overall];
+  const headline = {
+    clear: 'No airspace limits found for this area under the COA.',
+    caution: 'Flight can be planned under the COA. Coordinate and brief the items marked Caution.',
+    stop: 'Not covered by the COA as drawn. See items marked Not covered for approvals or other authorization paths.',
+    unknown: 'Some checks could not run. Check those items by hand before flying.',
+  }[r.overall];
+  const cards = r.checks.map((c, i) => card(c, i)).join('');
+  $('#tab-checks').innerHTML = `
+    <div class="banner ${r.overall}">${esc(headline)}</div>
+    <p class="hint">Checked ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} on the buffered area, at ${plan.altitudeFt} ft AGL.
+      Authorization: COA ${AUTHORIZATIONS.COA.number}${', CoW ' + AUTHORIZATIONS.CoW.number}.</p>
+    ${cards}
+    <p class="disclaimer">This tool advises. The RPIC keeps final authority for the flight and must confirm airspace, TFRs and NOTAMs from official FAA sources before launch (POL III.2.a).</p>
+  `;
+  bindWhy($('#tab-checks'));
+  document.querySelectorAll<HTMLLIElement>('.findings li').forEach((li) =>
+    li.addEventListener('click', () => {
+      const c = r.checks[Number(li.dataset.c)];
+      const f = c.findings[Number(li.dataset.f)];
+      mapView.highlight(f.shape);
+    }),
+  );
+}
+
+function card(c: CheckResult, i: number): string {
+  const open = c.status === 'stop' || c.status === 'caution' || c.status === 'unknown';
+  const findings = c.findings
+    .map(
+      (f, j) => `<li class="${f.status}" data-c="${i}" data-f="${j}">
+        ${esc(f.text)}
+        ${f.detail ? `<div class="detail">${esc(f.detail)}</div>` : ''}
+        ${f.link ? `<div><a href="${esc(f.link.href)}" target="_blank" rel="noopener">${esc(f.link.label)}</a></div>` : ''}
+      </li>`,
+    )
+    .join('');
+  return `<details class="card" ${open ? 'open' : ''}>
+    <summary><div class="card-head">
+      <span class="chip ${c.status}">${STATUS_LABEL[c.status]}</span>
+      <div><div class="card-title">${esc(c.title)}</div><div class="card-sum">${esc(c.summary)}</div></div>
+      <button class="why" data-rules="${c.rules.join(',')}" aria-label="Rules behind ${esc(c.title)}">Why?</button>
+    </div></summary>
+    ${findings ? `<ul class="findings">${findings}</ul>` : ''}
+    ${c.dataNote ? `<div class="data-note">${esc(c.dataNote)}</div>` : ''}
+  </details>`;
+}
+
+// ---------- Rule dialog ----------
+function bindWhy(root: HTMLElement) {
+  root.querySelectorAll<HTMLButtonElement>('.why').forEach((b) =>
+    b.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      showRules(b.dataset.rules!.split(','));
+    }),
+  );
+}
+
+function showRules(ids: string[]) {
+  const docName = { COA: `COA ${AUTHORIZATIONS.COA.number}`, CoW: `CoW ${AUTHORIZATIONS.CoW.number}`, POL: 'FFS UAS Policy', OG: "FFS Operator's Guide", CFR: '14 CFR', SORA: 'SORA method' };
+  $('#rule-body').innerHTML = ids
+    .map((id) => PROVISIONS[id])
+    .filter(Boolean)
+    .map(
+      (p) => `<div class="rule"><div class="ref">${esc(docName[p.doc])} · ${esc(p.ref)}</div><div class="ttl">${esc(p.title)}</div><p>${esc(p.text)}</p></div>`,
+    )
+    .join('');
+  ($('#rule-dialog') as HTMLDialogElement).showModal();
+}
+
+// ---------- KML ----------
+function exportKml() {
+  if (!geo) return;
+  const stamp = new Date().toISOString().slice(0, 10);
+  const kml = toKml({
+    name: `${plan.name} ${stamp}`,
+    flightGeography: geo.flight,
+    buffered: geo.buffered,
+    notamCircle: geo.notam,
+    lrz: plan.lrz,
+    altitudeFt: plan.altitudeFt,
+    description: `Max ${plan.altitudeFt} ft AGL. Buffer ${Math.round(mToFt(geo.buffer.totalM))} ft. NOTAM radius ${fmtNm(geo.notam.radiusM)}.`,
+  });
+  download(`ffs-flight-area-${stamp}.kml`, kml, 'application/vnd.google-earth.kml+xml');
+}
+
+// ---------- Data tab ----------
+async function renderData() {
+  const body = $('#tab-data');
+  const pack = await packSummary();
+  const now = Date.now();
+  const lastRun = result
+    ? `<h2>Last check</h2><table class="data"><tr><th>Dataset</th><th>Source</th><th>Effective</th></tr>
+      ${result.layers
+        .map((l) => {
+          const end = effectiveEnd(l.effective);
+          const expired = end && end.getTime() < now;
+          return `<tr><td>${esc(DATASETS[l.id].title)}</td><td>${esc(l.source)}${l.error && l.source !== 'live' ? `<br><small>${esc(l.error)}</small>` : ''}</td><td>${esc(l.effective ?? 'not stated')}${expired ? ' <span class="chip caution">past cycle</span>' : ''}</td></tr>`;
+        })
+        .join('')}
+      <tr><td>TFRs</td><td>${esc(result.tfrSource)}</td><td>${result.tfrFetchedAt ? esc(new Date(result.tfrFetchedAt).toLocaleString()) : ''}</td></tr>
+      <tr><td>Ground elevation</td><td>${result.groundAssumed ? 'assumed (no connection)' : 'USGS'}</td><td>${Math.round(result.groundFt)} ft MSL</td></tr>
+      </table>`
+    : '';
+  body.innerHTML = `
+    <h2>Offline data pack</h2>
+    <p class="hint">With a connection (Starlink at the trailer), checks use live FAA data. Download the Florida pack before heading somewhere without service; checks fall back to it automatically.</p>
+    ${
+      pack.length
+        ? `<table class="data"><tr><th>Dataset</th><th>Features</th><th>Saved</th></tr>${pack
+            .map((p) => {
+              const ageDays = (now - new Date(p.fetchedAt).getTime()) / 864e5;
+              return `<tr><td>${esc(p.title)}<br><small>${esc(p.effective ?? '')}</small></td><td>${p.count.toLocaleString('en-US')}</td><td>${esc(new Date(p.fetchedAt).toLocaleDateString())}${ageDays > DATASETS[p.id].cycleDays ? ' <span class="chip caution">old</span>' : ''}</td></tr>`;
+            })
+            .join('')}</table>`
+        : '<p class="hint">No offline pack saved on this device.</p>'
+    }
+    <div class="row">
+      <button class="btn primary" id="dl-pack">${pack.length ? 'Update Florida pack' : 'Download Florida pack'}</button>
+      ${pack.length ? '<button class="btn" id="clear-pack">Delete pack</button>' : ''}
+    </div>
+    <p class="hint" id="pack-status"></p>
+    <p class="hint">TFRs in the pack are a snapshot. Fire TFRs can appear within hours, so treat a saved TFR list as a starting point only.</p>
+    ${lastRun}
+    <h2>Authorizations used</h2>
+    <dl class="kv">
+      <dt>COA</dt><dd>${AUTHORIZATIONS.COA.number}, ${AUTHORIZATIONS.COA.effective} to ${AUTHORIZATIONS.COA.expires}</dd>
+      <dt>CoW</dt><dd>${AUTHORIZATIONS.CoW.number}, ${AUTHORIZATIONS.CoW.effective} to ${AUTHORIZATIONS.CoW.expires}</dd>
+    </dl>
+  `;
+  document.getElementById('dl-pack')?.addEventListener('click', async (e) => {
+    const btn = e.target as HTMLButtonElement;
+    btn.disabled = true;
+    const status = $('#pack-status');
+    try {
+      await downloadPack((m) => (status.textContent = m));
+      await renderData();
+    } catch (err) {
+      status.textContent = `Download failed: ${(err as Error).message}`;
+      btn.disabled = false;
+    }
+  });
+  document.getElementById('clear-pack')?.addEventListener('click', async () => {
+    await clearPack();
+    renderData();
+  });
+}
+
+// ---------- Start ----------
+recompute(!!plan.shape);
+renderArea();
+renderChecks();
+
+if ('serviceWorker' in navigator && import.meta.env.PROD) {
+  import('virtual:pwa-register').then(({ registerSW }) => registerSW({ immediate: true })).catch(() => {});
+}
