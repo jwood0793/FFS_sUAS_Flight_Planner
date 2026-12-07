@@ -190,3 +190,5 @@ details.suggest > summary { cursor: pointer; color: var(--brand-2); font-weight:
 .coord-row label.field { flex: 3 1 220px; }
 .coord-row input { font-variant-numeric: tabular-nums; }
 p.hint.err { color: var(--stop, #b3261e); }
+p.hint.warn { color: var(--caution, #8a5a00); }
+#alt-tool h3 { font-size: 16px; margin: 14px 0 4px; }

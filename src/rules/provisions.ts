@@ -10,6 +10,7 @@
  *   OG  = FFS UAS Operator's Guide 2026
  *   FFS = FFS UAS program decisions not yet written into the policy (confirmed by James, Dec 2026)
  *   MFR = aircraft manufacturer limits (FFS has not set fleet limits yet)
+ *   FAA = FAA guidance (Pilot's Handbook of Aeronautical Knowledge, FAA-H-8083-25)
  *   NWCG = NWCG Standards for Fire UAS Operations (PMS 515), which the FFS policy adopts for UAS typing
  *
  * Text is quoted or closely paraphrased from the documents. If a document is
@@ -18,7 +19,7 @@
 
 export interface Provision {
   id: string;
-  doc: 'COA' | 'CoW' | 'POL' | 'OG' | 'CFR' | 'SORA' | 'FFS' | 'MFR' | 'NWCG';
+  doc: 'COA' | 'CoW' | 'POL' | 'OG' | 'CFR' | 'SORA' | 'FFS' | 'MFR' | 'NWCG' | 'FAA';
   ref: string;
   title: string;
   text: string;
@@ -454,6 +455,13 @@ const list: Provision[] = [
     ref: 'Aircraft manual',
     title: 'Fly within the aircraft\'s limits',
     text: 'Wind, temperature and density altitude limits come from the aircraft profile picked on the Area tab, which starts from the manufacturer\'s published specs. FFS has not set fleet-wide weather limits yet (open question in the scope doc); use the lower of the manufacturer limit and any FFS limit. The app flags wind at 80% of the limit as a caution and above the limit as a stop.',
+  },
+  {
+    id: 'FAA-altimeter',
+    doc: 'FAA',
+    ref: "Pilot's Handbook of Aeronautical Knowledge, ch. 8 and 11",
+    title: 'Altimeter setting, pressure altitude and density altitude',
+    text: 'The altimeter setting is the station pressure corrected to sea level. An altimeter set to it reads the field elevation on the ground and close to true altitude (MSL) in flight; a setting about 1 inHg wrong puts the reading about 1,000 ft off, and set too high it reads high. Pressure altitude is what an altimeter set to 29.92 inHg reads. Density altitude is pressure altitude corrected for non-standard temperature; high density altitude means less lift and thrust. The app reduces the setting to station pressure at the chosen ground elevation (standard atmosphere), counts humidity with virtual temperature, and adds the planned height above ground to the ground values. It is a planning aid: drones show height above the takeoff point, and Part 107 altitude limits are above ground level.',
   },
   // ---------- Pre-flight brief and risk assessment (scope section D) ----------
   {

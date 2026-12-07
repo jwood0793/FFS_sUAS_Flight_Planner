@@ -14,6 +14,7 @@ import { DEFAULT_BRIEF, type BriefState } from './brief/brief';
 import { DEFAULT_CREWED, checkCrewed, type CrewedState, type CrewedReport } from './checks/crewed';
 import type { PathId } from './checks/authorization';
 import type { Status } from './checks/types';
+import { DEFAULT_ALTIMETER, type AltimeterState } from './weather/altimeter';
 
 export interface Plan {
   name: string;
@@ -46,6 +47,8 @@ export interface Plan {
   brief: BriefState;
   /** Crewed aircraft on scene and how the UAS is deconflicted from them. */
   crewed: CrewedState;
+  /** Manual altimeter tool inputs (Checks tab). */
+  altimeter: AltimeterState;
 }
 
 export const DEFAULT_PLAN: Plan = {
@@ -72,6 +75,7 @@ export const DEFAULT_PLAN: Plan = {
   authChoice: 'auto',
   brief: structuredClone(DEFAULT_BRIEF),
   crewed: structuredClone(DEFAULT_CREWED),
+  altimeter: { ...DEFAULT_ALTIMETER },
 };
 
 /** Crewed aircraft coordination check for the plan, once the airspace check has run. */
