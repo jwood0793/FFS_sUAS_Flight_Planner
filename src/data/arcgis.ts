@@ -10,6 +10,8 @@ export interface QueryOptions {
   /** Decimal places kept in returned coordinates. */
   precision?: number;
   onPage?: (count: number) => void;
+  /** Override the rate-limit retry waits (tests). */
+  retryDelaysMs?: number[];
 }
 
 /** Build an ArcGIS FeatureServer query URL for features intersecting a bbox. */
@@ -31,20 +33,53 @@ export function queryUrl(ds: ArcgisDataset, bbox: Bbox, offset: number, pageSize
   return `${ds.layerUrl}/query?${p.toString()}`;
 }
 
+const sleep = (ms: number, signal?: AbortSignal) =>
+  new Promise<void>((resolve, reject) => {
+    const t = setTimeout(resolve, ms);
+    signal?.addEventListener('abort', () => {
+      clearTimeout(t);
+      reject(new DOMException('Aborted', 'AbortError'));
+    });
+  });
+
+type QueryJson = FeatureCollection & {
+  error?: { code?: number; message?: string };
+  exceededTransferLimit?: boolean;
+  properties?: { exceededTransferLimit?: boolean };
+};
+
+/** Wait times before retrying a rate-limited request, ms. */
+export const RETRY_DELAYS_MS = [2000, 5000, 12000];
+
+/**
+ * Fetch one query page. The FAA ArcGIS org shares a per-minute request quota;
+ * when it's used up the service answers HTTP 429, or HTTP 200 with
+ * {"error":{"code":429}}. Either way, wait and try again a few times.
+ */
+async function fetchPage(url: string, ds: ArcgisDataset, signal?: AbortSignal, delays = RETRY_DELAYS_MS): Promise<QueryJson> {
+  for (let attempt = 0; ; attempt++) {
+    const res = await fetch(url, { signal });
+    let json: QueryJson | null = null;
+    if (res.ok) json = (await res.json()) as QueryJson;
+    const limited = res.status === 429 || json?.error?.code === 429;
+    if (limited && attempt < delays.length) {
+      await sleep(delays[attempt], signal);
+      continue;
+    }
+    if (limited) throw new Error(`${ds.title}: FAA service busy (rate limit), try again in a minute`);
+    if (!res.ok || !json) throw new Error(`${ds.title}: HTTP ${res.status}`);
+    if (json.error) throw new Error(`${ds.title}: ${json.error.message ?? 'query error'}`);
+    return json;
+  }
+}
+
 /** Fetch every feature of a dataset that intersects the bbox, following pagination. */
 export async function queryBbox(ds: ArcgisDataset, bbox: Bbox, opts: QueryOptions = {}): Promise<Feature[]> {
   const pageSize = opts.pageSize ?? 1000;
   const maxPages = opts.maxPages ?? 100;
   const out: Feature[] = [];
   for (let page = 0; page < maxPages; page++) {
-    const res = await fetch(queryUrl(ds, bbox, page * pageSize, pageSize, opts.precision), { signal: opts.signal });
-    if (!res.ok) throw new Error(`${ds.title}: HTTP ${res.status}`);
-    const json = (await res.json()) as FeatureCollection & {
-      error?: { message?: string };
-      exceededTransferLimit?: boolean;
-      properties?: { exceededTransferLimit?: boolean };
-    };
-    if (json.error) throw new Error(`${ds.title}: ${json.error.message ?? 'query error'}`);
+    const json = await fetchPage(queryUrl(ds, bbox, page * pageSize, pageSize, opts.precision), ds, opts.signal, opts.retryDelaysMs);
     const feats = (json.features ?? []).filter((f) => f.geometry);
     out.push(...feats);
     opts.onPage?.(out.length);

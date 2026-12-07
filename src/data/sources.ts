@@ -6,7 +6,10 @@
  *   https://adds-faa.opendata.arcgis.com
  * UAS Facility Map grid comes from the FAA UAS Data Delivery System (UDDS),
  * the source CoW provision 23 names.
- * TFRs come from the FAA TFR site's public GeoServer (tfr.faa.gov).
+ * TFRs and military training routes are fetched by the GitHub Pages workflow
+ * (scripts/fetch-data.mjs) and published next to the app as data/tfr.json and
+ * data/mtr.json, because tfr.faa.gov blocks browser requests from other sites
+ * and the ADDS MTR layer has no VR routes.
  */
 
 const ADDS = 'https://services6.arcgis.com/ssFJjBXIUyZDrSYZ/ArcGIS/rest/services';
@@ -20,6 +23,8 @@ export interface ArcgisDataset {
   outFields: string[];
   /** Extra filter applied to every query. */
   where?: string;
+  /** Published by the deploy workflow next to the app (path under the app base). Takes the place of layerUrl. */
+  staticPath?: string;
   /** Normal FAA update cycle, days, for the staleness warning. */
   cycleDays: number;
   homepage: string;
@@ -45,10 +50,11 @@ export const DATASETS: Record<DatasetId, ArcgisDataset> = {
   mtr: {
     id: 'mtr',
     title: 'Military training routes',
-    layerUrl: `${ADDS}/MTRSegment/FeatureServer/0`,
-    outFields: ['IDENT', 'NAME', 'ROUTETYPE', 'MTR_TYPE', 'WIDTHLEFT', 'WIDTHRIGHT', 'LOWER_VAL', 'LOWER_UOM', 'LOWER_CODE', 'UPPER_VAL', 'UPPER_UOM', 'UPPER_CODE'],
-    cycleDays: 56,
-    homepage: 'https://adds-faa.opendata.arcgis.com/datasets/faa::military-training-routes',
+    layerUrl: '',
+    staticPath: 'data/mtr.json',
+    outFields: [],
+    cycleDays: 28,
+    homepage: 'https://www.faa.gov/air_traffic/flight_info/aeronav/aero_data/NASR_Subscription/',
   },
   airports: {
     id: 'airports',
@@ -76,8 +82,8 @@ export const DATASETS: Record<DatasetId, ArcgisDataset> = {
   },
 };
 
-export const TFR_WFS_URL =
-  'https://tfr.faa.gov/geoserver/TFR/ows?service=WFS&version=1.1.0&request=GetFeature&typeName=TFR:V_TFR_LOC&maxFeatures=1000&outputFormat=application/json&srsname=EPSG:4326';
+/** TFR areas, refreshed about every 15 minutes by the deploy workflow. */
+export const TFR_DATA_PATH = 'data/tfr.json';
 export const TFR_LIST_URL = 'https://tfr.faa.gov/tfrapi/exportTfrList';
 export const TFR_HOMEPAGE = 'https://tfr.faa.gov/tfr3/';
 

@@ -17,6 +17,8 @@ import { parseCsv, buildMtrFeatures, nasrCycle } from './mtr-parse.mjs';
 const TFR_WFS_URL =
   'https://tfr.faa.gov/geoserver/TFR/ows?service=WFS&version=1.1.0&request=GetFeature&typeName=TFR:V_TFR_LOC&maxFeatures=2000&outputFormat=application/json&srsname=EPSG:4326';
 const NASR_BASE_URL = 'https://nfdc.faa.gov/webContent/28DaySub/extra/';
+/** Keep MTR legs that reach this box (Florida plus neighbors), to keep the file small. [w, s, e, n] */
+const MTR_COVERAGE = [-91, 23, -76, 34];
 const TFR_KEEP = ['NOTAM_KEY', 'TITLE', 'LEGAL', 'STATE', 'CNS_LOCATION_ID', 'LAST_MODIFICATION_DATETIME'];
 
 const outDir = process.argv[2] ?? 'dist/data';
@@ -103,13 +105,15 @@ async function mtr() {
     writeFileSync(zip, Buffer.from(await res.arrayBuffer()));
     execFileSync('unzip', ['-o', '-q', '-j', zip, 'MTR_BASE.csv', 'MTR_PT.csv', 'MTR_WDTH.csv', 'MTR_AGY.csv', '-d', work]);
     const read = (f) => parseCsv(readFileSync(join(work, f), 'latin1'));
-    const { features, stats } = buildMtrFeatures({
+    const { features: all, stats } = buildMtrFeatures({
       base: read('MTR_BASE.csv'),
       points: read('MTR_PT.csv'),
       widths: read('MTR_WDTH.csv'),
       agencies: read('MTR_AGY.csv'),
     });
     if (stats.routes < 100) throw new Error(`only ${stats.routes} routes parsed`);
+    const [w, s, e, n] = MTR_COVERAGE;
+    const features = all.filter((f) => f.geometry.coordinates.some(([x, y]) => x >= w && x <= e && y >= s && y <= n));
     write('mtr.json', {
       type: 'FeatureCollection',
       cycle: cycle.id,
@@ -119,7 +123,7 @@ async function mtr() {
       features,
     });
     console.log(
-      `mtr.json: cycle ${cycle.id}, ${stats.routes} routes, ${stats.legs} legs (${stats.legsAssumed} with width assumed), ${features.length} features`,
+      `mtr.json: cycle ${cycle.id}, ${stats.routes} routes, ${stats.legs} legs (${stats.legsAssumed} with width assumed), ${features.length} of ${all.length} features kept for the Southeast`,
     );
     if (stats.routesNoWidth.length) console.log(`  routes with no readable width: ${stats.routesNoWidth.join(', ')}`);
   } catch (e) {

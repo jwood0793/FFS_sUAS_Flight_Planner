@@ -4,7 +4,7 @@ import { $, esc, download, STATUS_LABEL } from './ui/dom';
 import { DEFAULT_PLAN, planGeometry, runChecks, type Plan, type Geometry, type RunResult } from './plan';
 import { isComplete, type LonLat } from './geo/shapes';
 import { toKml } from './geo/kml';
-import { ftToM, mToFt, mphToMs, fmtNm, mToNm } from './geo/units';
+import { ftToM, mToFt, mphToMs, fmtNm, mToNm, nmToM } from './geo/units';
 import { PROVISIONS, AUTHORIZATIONS } from './rules/provisions';
 import { downloadPack, packSummary, clearPack } from './data/store';
 import { DATASETS } from './data/sources';
@@ -37,7 +37,7 @@ let running: AbortController | null = null;
 let draftKind: 'polygon' | 'corridor' | null = null;
 let draftPts: LonLat[] = [];
 let corridorWidthFt = plan.shape?.kind === 'corridor' ? Math.round(mToFt(plan.shape.widthM)) : 500;
-let circleRadiusFt = plan.shape?.kind === 'circle' ? Math.round(mToFt(plan.shape.radiusM)) : 1500;
+let circleRadiusNm = plan.shape?.kind === 'circle' ? Math.round(mToNm(plan.shape.radiusM) * 100) / 100 : 0.25;
 
 const mapView = new MapView($('#map'));
 
@@ -120,8 +120,8 @@ function renderArea() {
       <button class="btn primary" id="finish">Finish</button>
     </div>
     <div class="row">
-      <label class="field ${plan.shape?.kind === 'circle' || mapView.mode === 'circle' ? '' : 'hidden'}">Radius (ft)
-        <input id="radius" type="number" inputmode="numeric" min="50" step="50" value="${circleRadiusFt}" /></label>
+      <label class="field ${plan.shape?.kind === 'circle' || mapView.mode === 'circle' ? '' : 'hidden'}">Radius (NM)
+        <input id="radius" type="number" inputmode="decimal" min="0.05" step="0.05" value="${circleRadiusNm}" /></label>
       <label class="field ${plan.shape?.kind === 'corridor' || mapView.mode === 'corridor' ? '' : 'hidden'}">Route width, total (ft)
         <input id="width" type="number" inputmode="numeric" min="50" step="50" value="${corridorWidthFt}" /></label>
     </div>
@@ -189,8 +189,8 @@ function renderArea() {
       renderArea();
     });
   onNum('#radius', (v) => {
-    circleRadiusFt = Math.max(50, Number(v) || 1500);
-    if (plan.shape?.kind === 'circle') plan.shape.radiusM = ftToM(circleRadiusFt);
+    circleRadiusNm = Math.max(0.05, Number(v) || 0.25);
+    if (plan.shape?.kind === 'circle') plan.shape.radiusM = nmToM(circleRadiusNm);
   });
   onNum('#width', (v) => {
     corridorWidthFt = Math.max(50, Number(v) || 500);
@@ -240,7 +240,7 @@ function finishDraft() {
 function handleTap(at: LonLat) {
   switch (mapView.mode) {
     case 'circle':
-      plan.shape = { kind: 'circle', center: at, radiusM: ftToM(circleRadiusFt) };
+      plan.shape = { kind: 'circle', center: at, radiusM: nmToM(circleRadiusNm) };
       mapView.setCursor('none');
       invalidateResults();
       recompute(true);
@@ -391,7 +391,7 @@ async function renderData() {
           return `<tr><td>${esc(DATASETS[l.id].title)}</td><td>${esc(l.source)}${l.error && l.source !== 'live' ? `<br><small>${esc(l.error)}</small>` : ''}</td><td>${esc(l.effective ?? 'not stated')}${expired ? ' <span class="chip caution">past cycle</span>' : ''}</td></tr>`;
         })
         .join('')}
-      <tr><td>TFRs</td><td>${esc(result.tfrSource)}</td><td>${result.tfrFetchedAt ? esc(new Date(result.tfrFetchedAt).toLocaleString()) : ''}</td></tr>
+      <tr><td>TFRs (time pulled from the FAA)</td><td>${esc(result.tfrSource)}</td><td>${result.tfrFetchedAt ? esc(new Date(result.tfrFetchedAt).toLocaleString()) : ''}</td></tr>
       <tr><td>Ground elevation</td><td>${result.groundAssumed ? 'assumed (no connection)' : 'USGS'}</td><td>${Math.round(result.groundFt)} ft MSL</td></tr>
       </table>`
     : '';

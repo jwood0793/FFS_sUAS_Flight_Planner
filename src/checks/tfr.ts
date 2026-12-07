@@ -6,7 +6,17 @@ import { areaToAreaM, hitLevel, props, str } from './util';
 import { fmtNm, nmToM } from '../geo/units';
 
 const NEARBY_NM = 10;
-const STALE_HOURS = 6;
+/** The list refreshes about every 15 minutes; GitHub's scheduler can run late. */
+const AGING_MIN = 60;
+const STALE_MIN = 180;
+
+export function ageText(min: number): string {
+  if (!Number.isFinite(min)) return 'at an unknown time';
+  if (min < 1) return 'just now';
+  if (min < 90) return `${Math.round(min)} min ago`;
+  if (min < 48 * 60) return `${Math.round(min / 60)} h ago`;
+  return `${Math.round(min / 1440)} days ago`;
+}
 
 const LEGAL_TEXT: Record<string, string> = {
   HAZARDS: '91.137 hazard TFR (wildfire, disaster or hazard area)',
@@ -25,7 +35,7 @@ export function checkTfr(ctx: CheckContext, snap: TfrSnapshot): CheckResult {
     return {
       ...base,
       status: 'unknown',
-      summary: 'Could not reach the FAA TFR service. Check tfr.faa.gov before flying.',
+      summary: 'Could not load the TFR list. Check tfr.faa.gov before flying.',
       findings: [{ status: 'unknown', text: snap.error ?? 'No connection', link: { href: 'https://tfr.faa.gov/tfr3/', label: 'Open tfr.faa.gov' } }],
     };
   }
@@ -68,25 +78,32 @@ export function checkTfr(ctx: CheckContext, snap: TfrSnapshot): CheckResult {
     }
   }
 
-  const ageH = snap.fetchedAt ? (ctx.now.getTime() - new Date(snap.fetchedAt).getTime()) / 3.6e6 : Infinity;
-  const stale = snap.source !== 'live' && ageH > STALE_HOURS;
-  if (snap.source !== 'live') {
-    findings.push({
-      status: stale ? 'unknown' : 'caution',
-      text: `Using a saved TFR list from ${Math.round(ageH)} h ago. TFRs change fast, so confirm on tfr.faa.gov.`,
-      link: { href: 'https://tfr.faa.gov/tfr3/', label: 'Open tfr.faa.gov' },
-    });
-  }
+  const ageMin = snap.fetchedAt ? Math.max(0, (ctx.now.getTime() - new Date(snap.fetchedAt).getTime()) / 60000) : Infinity;
+  const stale = ageMin > STALE_MIN;
+  const aging = ageMin > AGING_MIN;
+  const from = snap.source === 'saved copy' ? "this device's saved TFR list" : 'the TFR list';
+  findings.push({
+    status: stale ? 'unknown' : aging ? 'caution' : 'clear',
+    text: stale
+      ? `Using ${from}, pulled from the FAA ${ageText(ageMin)}. That is too old to rely on; check tfr.faa.gov.`
+      : aging
+        ? `Using ${from}, pulled from the FAA ${ageText(ageMin)}. It normally refreshes every 15 minutes; confirm on tfr.faa.gov.`
+        : `TFR list pulled from the FAA ${ageText(ageMin)}. Fire TFRs can appear at any time; re-check tfr.faa.gov right before launch.`,
+    detail: snap.error ? `Last refresh problem: ${snap.error}` : undefined,
+    link: { href: 'https://tfr.faa.gov/tfr3/', label: 'Open tfr.faa.gov' },
+  });
   const status = inside ? 'stop' : stale ? 'unknown' : findings.some((f) => f.status === 'caution') ? 'caution' : 'clear';
   return {
     ...base,
     status,
     summary: inside
       ? 'A TFR covers the area. Pre-approval required.'
-      : findings.some((f) => f.text.includes(' away'))
-        ? `No TFR over the area; ${findings.filter((f) => f.text.includes(' away')).length} within ${NEARBY_NM} NM.`
-        : `No TFR within ${NEARBY_NM} NM.`,
+      : stale
+        ? `The TFR list was pulled ${ageText(ageMin)}. Check tfr.faa.gov before flying.`
+        : findings.some((f) => f.text.includes(' away'))
+          ? `No TFR over the area; ${findings.filter((f) => f.text.includes(' away')).length} within ${NEARBY_NM} NM.`
+          : `No TFR within ${NEARBY_NM} NM.`,
     findings,
-    dataNote: `${snap.features.length} TFR areas nationwide from the FAA TFR service (${snap.source}). Fire TFRs can be issued quickly; re-check right before launch (CoW 23).`,
+    dataNote: `${snap.features.length} TFR areas nationwide from the FAA TFR site (tfr.faa.gov), refreshed about every 15 minutes. Fire TFRs can be issued quickly; re-check right before launch (CoW 23).`,
   };
 }

@@ -1,7 +1,7 @@
 import { get, set, del, keys } from 'idb-keyval';
 import type { Feature } from 'geojson';
 import * as turf from '@turf/turf';
-import { DATASETS, FLORIDA_BBOX, type DatasetId } from './sources';
+import { DATASETS, FLORIDA_BBOX, type ArcgisDataset, type DatasetId } from './sources';
 import { queryBbox, fetchEffectiveDates, type Bbox } from './arcgis';
 import { loadTfrs, type TfrSnapshot } from './tfr';
 
@@ -43,6 +43,42 @@ export async function getPack(id: DatasetId): Promise<PackEntry | undefined> {
   return safeGet<PackEntry>(packKey(id));
 }
 
+interface StaticFile {
+  features?: Feature[];
+  effective?: string | null;
+  error?: string;
+}
+
+const staticCache = new Map<DatasetId, { features: Feature[]; effective: string | null }>();
+
+/** Load a dataset the deploy workflow publishes next to the app (data/*.json). */
+async function loadStatic(ds: ArcgisDataset, signal?: AbortSignal): Promise<{ features: Feature[]; effective: string | null }> {
+  const hit = staticCache.get(ds.id);
+  if (hit) return hit;
+  const res = await fetch(`${import.meta.env.BASE_URL}${ds.staticPath}`, { signal, cache: 'no-cache' });
+  if (!res.ok) throw new Error(`${ds.title}: HTTP ${res.status}`);
+  const json = (await res.json()) as StaticFile;
+  if (!json.features?.length) throw new Error(`${ds.title}: ${json.error ?? 'no data published'}`);
+  const out = { features: json.features.filter((f) => f.geometry), effective: json.effective ?? null };
+  staticCache.set(ds.id, out);
+  return out;
+}
+
+/** Features of a dataset in a bbox, plus the FAA effective dates. */
+async function fetchDataset(ds: ArcgisDataset, bbox: Bbox, signal?: AbortSignal): Promise<{ features: Feature[]; effective: string | null }> {
+  if (ds.staticPath) {
+    const all = await loadStatic(ds, signal);
+    return { features: filterToBbox(all.features, bbox), effective: all.effective };
+  }
+  const id = ds.id;
+  const [features, effective] = await Promise.all([
+    queryBbox(ds, bbox, { signal }),
+    effectiveCache.has(id) ? Promise.resolve(effectiveCache.get(id)!) : fetchEffectiveDates(ds, signal),
+  ]);
+  effectiveCache.set(id, effective);
+  return { features, effective };
+}
+
 function filterToBbox(features: Feature[], bbox: Bbox): Feature[] {
   const box = turf.bboxPolygon(bbox);
   return features.filter((f) => {
@@ -61,11 +97,7 @@ const effectiveCache = new Map<DatasetId, string | null>();
 export async function loadLayer(id: DatasetId, bbox: Bbox, signal?: AbortSignal): Promise<LayerResult> {
   const ds = DATASETS[id];
   try {
-    const [features, effective] = await Promise.all([
-      queryBbox(ds, bbox, { signal }),
-      effectiveCache.has(id) ? Promise.resolve(effectiveCache.get(id)!) : fetchEffectiveDates(ds, signal),
-    ]);
-    effectiveCache.set(id, effective);
+    const { features, effective } = await fetchDataset(ds, bbox, signal);
     return { id, features, source: 'live', fetchedAt: new Date().toISOString(), effective };
   } catch (e) {
     const pack = await getPack(id);
@@ -91,13 +123,20 @@ export async function downloadPack(
   for (const id of ids) {
     const ds = DATASETS[id];
     onProgress(`${ds.title}: downloading`);
-    const features = await queryBbox(ds, FLORIDA_BBOX, {
-      signal,
-      precision: 5,
-      maxPages: 200,
-      onPage: (n) => onProgress(`${ds.title}: ${n.toLocaleString('en-US')} features`),
-    });
-    const effective = await fetchEffectiveDates(ds, signal);
+    let features: Feature[];
+    let effective: string | null;
+    if (ds.staticPath) {
+      staticCache.delete(id);
+      ({ features, effective } = await fetchDataset(ds, FLORIDA_BBOX, signal));
+    } else {
+      features = await queryBbox(ds, FLORIDA_BBOX, {
+        signal,
+        precision: 5,
+        maxPages: 200,
+        onPage: (n) => onProgress(`${ds.title}: ${n.toLocaleString('en-US')} features`),
+      });
+      effective = await fetchEffectiveDates(ds, signal);
+    }
     const entry: PackEntry = { features, fetchedAt: new Date().toISOString(), effective, bbox: FLORIDA_BBOX };
     await set(packKey(id), entry);
     onProgress(`${ds.title}: saved ${features.length.toLocaleString('en-US')}`);

@@ -1,32 +1,45 @@
 import { get, set } from 'idb-keyval';
-import type { Feature, FeatureCollection } from 'geojson';
-import { TFR_WFS_URL } from './sources';
+import type { Feature } from 'geojson';
+import { TFR_DATA_PATH } from './sources';
 
 export interface TfrSnapshot {
   features: Feature[];
+  /** When the list was pulled from tfr.faa.gov (ISO), or '' if never. */
   fetchedAt: string;
+  /** 'live': the published list was just loaded. 'saved copy': this device's last copy. */
   source: 'live' | 'saved copy' | 'unavailable';
+  error?: string;
+}
+
+interface TfrFile {
+  fetchedAt: string | null;
+  features?: Feature[];
   error?: string;
 }
 
 const KEY = 'tfr:last';
 
+export const tfrDataUrl = () => `${import.meta.env.BASE_URL}${TFR_DATA_PATH}`;
+
 /**
- * Load all current TFR areas from the FAA TFR GeoServer. Properties per area:
+ * Load all current TFR areas. The deploy workflow pulls them from the FAA TFR
+ * GeoServer about every 15 minutes and publishes data/tfr.json with the app
+ * (tfr.faa.gov doesn't allow direct browser requests). Properties per area:
  * NOTAM_KEY ("6/0196-1-FDC-F"), TITLE, LEGAL (HAZARDS, SECURITY, VIP, SPECIAL,
- * SPACE OPERATIONS, AIRSHOW, UAS PUBLIC GATHERING), STATE, CNS_LOCATION_ID
- * (ARTCC), LAST_MODIFICATION_DATETIME (YYYYMMDDHHMM).
- * Falls back to the last saved copy if the FAA site can't be reached.
+ * SPACE OPERATIONS, AIRSHOW, UAS PUBLIC GATHERING), STATE, CNS_LOCATION_ID,
+ * LAST_MODIFICATION_DATETIME. Falls back to this device's last copy offline.
  */
 export async function loadTfrs(signal?: AbortSignal): Promise<TfrSnapshot> {
   try {
-    const res = await fetch(TFR_WFS_URL, { signal });
-    if (!res.ok) throw new Error(`TFR service HTTP ${res.status}`);
-    const json = (await res.json()) as FeatureCollection;
+    const res = await fetch(tfrDataUrl(), { signal, cache: 'no-cache' });
+    if (!res.ok) throw new Error(`TFR list HTTP ${res.status}`);
+    const json = (await res.json()) as TfrFile;
+    if (!json.fetchedAt || !Array.isArray(json.features)) throw new Error(json.error ?? 'TFR list is empty');
     const snap: TfrSnapshot = {
-      features: (json.features ?? []).filter((f) => f.geometry),
-      fetchedAt: new Date().toISOString(),
+      features: json.features.filter((f) => f.geometry),
+      fetchedAt: json.fetchedAt,
       source: 'live',
+      error: json.error,
     };
     try {
       await set(KEY, snap);
