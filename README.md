@@ -26,7 +26,7 @@ The MVP has four sections, built in this order:
 
 | | Section | What it covers | Status |
 |---|---|---|---|
-| A | **Airspace and hazards** | Draw the flight area (circle, polygon or route corridor) with a SORA-style buffer and KML export; airspace class, UAS Facility Map ceilings, MTRs drawn at their published widths, special use airspace, TFRs including wildfire TFRs, COA airport and heliport standoff rings, nearby airports and strips, obstacles within 1 SM | In review ([PR #1](https://github.com/jwood0793/FFS_sUAS_Flight_Planner/pull/1)) |
+| A | **Airspace and hazards** | Draw the flight area (circle, polygon or route corridor) with a SORA-style buffer and KML export; airspace class, UAS Facility Map ceilings, MTRs drawn at their published widths, special use airspace, TFRs including wildfire TFRs, COA airport and heliport standoff rings, nearby airports and strips, obstacles within 1 SM | Built; awaiting field test with live FAA data |
 | B | **Authorization check** | From area, altitude, VLOS or BVLOS, day or night and mission type: Part 107, COA, CoW, COA + CoW, or SGI / ATO COA needed. Crew and trainee rules, NOTAM requirement and 24 to 72 hour filing window | Next |
 | C | **Weather** | METAR/TAF and point forecast, wind and gusts at altitude, density altitude, visibility and cloud minimums, sunrise, sunset and twilight with night rules, smoke | Planned |
 | D | **Pre-flight brief and risk assessment** | Guided brief (Big 3, mission, communications, safety), CoW 1-mile hazard checklist, 12-hazard risk assessment with residual risk and approval level | Planned |
@@ -37,8 +37,7 @@ The full scope and requirements are in the project's scope document (v0.8).
 
 ## Current status
 
-- **`main`**: this README only.
-- **[PR #1](https://github.com/jwood0793/FFS_sUAS_Flight_Planner/pull/1)** (in review): the app skeleton and the airspace and hazards module (section A). It has 22 unit tests and was tested in a browser at phone and laptop sizes with sample data. It has **not yet been tested against live FAA data on a real device**. The first field check is whether a phone browser can load the FAA airspace layers and TFR feed directly.
+- **On `main`:** the app skeleton and the airspace and hazards module (section A), merged from [PR #1](https://github.com/jwood0793/FFS_sUAS_Flight_Planner/pull/1). It has 22 unit tests and was tested in a browser at phone and laptop sizes with sample data. It has **not yet been tested against live FAA data on a real device**. The first field check is whether a phone browser can load the FAA airspace layers and TFR feed directly.
 
 ## Data sources
 
@@ -56,7 +55,7 @@ The app shows which source and FAA effective dates each check used, and warns wh
 
 ## Run it locally
 
-You need [Node.js](https://nodejs.org) 20 or newer. These commands work once PR #1 is merged; until then, check out the `claude/project-thread-b0f6hc` branch.
+You need [Node.js](https://nodejs.org) 20 or newer.
 
 ```bash
 npm install
@@ -75,7 +74,7 @@ npm run preview    # serve the production build on your local network
    - **Laptop (Chrome or Edge):** the install icon in the address bar.
 3. Open the app once while online, then go to the **Data** tab and tap **Download Florida pack** before heading out of coverage. The map keeps the tiles you have viewed.
 
-## Repository layout (from PR #1)
+## Repository layout
 
 ```
 src/rules/provisions.ts   COA, CoW and policy text behind each check ("Why?" button)
