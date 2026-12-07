@@ -6,13 +6,23 @@ jobs:
   probe:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - run: |
-          curl -sSL -o csv.zip https://nfdc.faa.gov/webContent/28DaySub/extra/26_Nov_2026_CSV.zip
-          unzip -o -q csv.zip 'MTR*' -d mtr
-          echo "== VR1006 width"; grep '"1006"' mtr/MTR_WDTH.csv
-          echo "== VR1006 pts"; grep '"VR","1006"' mtr/MTR_PT.csv | cut -d, -f5-8 
-          echo "== width samples"; awk 'NR%9==2' mtr/MTR_WDTH.csv | cut -d, -f2,3,5,6- | head -150
-          echo "== segtext samples"; cut -d, -f8 mtr/MTR_PT.csv | sort | uniq -c | sort -rn | head -40
-          cut -d, -f8 mtr/MTR_PT.csv | sort -u | awk 'NR%40==0' | head -60
-          echo "== type counts"; cut -d, -f2 mtr/MTR_BASE.csv | sort | uniq -c
-          echo "== empty coords"; awk -F, '$13==""' mtr/MTR_PT.csv | head -5
+          node scripts/fetch-data.mjs out
+          ls -la out
+          node -e '
+            const m=require("./out/mtr.json"); const t=require("./out/tfr.json");
+            console.log("TFR", t.fetchedAt, t.features.length, t.error||"");
+            console.log("MTR", m.cycle, m.effective, m.features.length, m.error||"");
+            for (const f of m.features.filter(f=>f.properties.IDENT==="VR1006")) console.log(JSON.stringify({...f.properties, AGENCIES: undefined}), f.geometry.coordinates.length);
+            console.log(JSON.stringify(m.features.find(f=>f.properties.IDENT==="VR1006").properties.AGENCIES));
+            const w=m.features.map(f=>Math.max(f.properties.WIDTHLEFT,f.properties.WIDTHRIGHT)); console.log("max width", Math.max(...w));
+            const big=m.features.filter(f=>Math.max(f.properties.WIDTHLEFT,f.properties.WIDTHRIGHT)>20).map(f=>f.properties.IDENT+":"+f.properties.WIDTHLEFT+"/"+f.properties.WIDTHRIGHT); console.log("wide", big.join(" "));
+            const fl=m.features.filter(f=>{const [x,y]=f.geometry.coordinates[0];return x>-88&&x<-79.5&&y>24&&y<31.5}); console.log("FL features", fl.length, [...new Set(fl.map(f=>f.properties.IDENT))].join(" "));
+            console.log("assumed FL", fl.filter(f=>f.properties.WIDTHASSUMED).map(f=>f.properties.IDENT+" "+f.properties.FROM_PT+"-"+f.properties.TO_PT).join(", "));
+            console.log("no floor", m.features.filter(f=>!f.properties.LOWER_VAL).length);
+          '
+          grep -c . /dev/null || true
