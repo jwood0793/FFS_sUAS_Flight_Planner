@@ -68,7 +68,7 @@ The app shows which source and FAA effective dates each check used, and warns wh
 `scripts/fetch-data.mjs` runs in the Pages workflow on every deploy and every 15 minutes. It writes three files next to the app:
 
 - `data/tfr.json`: all current TFR areas. The TFR check shows how long ago the list was pulled; it turns to caution after an hour and unknown after three hours, and always points to tfr.faa.gov for the final check.
-- `data/wx.json`: the latest METAR for each station and current TAFs for Florida and the edges of Georgia and Alabama. aviationweather.gov refuses browser requests from other sites, like tfr.faa.gov. The weather check uses the nearest station within 30 NM and shows how old the observation is.
+- `data/wx.json`: the latest METAR for each station and current TAFs for Florida, Georgia and Alabama (queried one state at a time). aviationweather.gov refuses browser requests from other sites, like tfr.faa.gov. The weather check uses the nearest station within 30 NM and shows how old the observation is.
 - `data/mtr.json`: MTR legs for Florida and neighboring states, rebuilt when a new NASR cycle starts. Width text such as "1 NM EITHER SIDE OF CENTERLINE FROM L TO N" is read leg by leg. Where widths overlap the wider one wins, and a leg with no readable width gets the route's widest width (flagged in the finding).
 
 If the FAA is down, the job keeps the copy already on the site, so the app reports its true age. GitHub pauses scheduled workflows in a public repository after 60 days without a commit; re-enable it from the Actions tab if the TFR age warning appears every time. To try the data locally, run `node scripts/fetch-data.mjs public/data` (needs internet access to the FAA sites) before `npm run dev`.
