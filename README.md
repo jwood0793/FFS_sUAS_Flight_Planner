@@ -47,6 +47,8 @@ The full scope and requirements are in the project's scope document (v0.8).
 
 - **Crewed aircraft deconfliction:** `src/checks/crewed.ts` takes what the crew knows about crewed aircraft on scene (none, fixed-wing, helicopters, both), whether the IC or designee has deconflicted the airspace, the separation plan, the ADS-B In source and other UAS nearby, plus Helo pins dropped on the map for helicopter work areas. It applies POL V.1.f to V.1.j (not alongside crewed aircraft outside emergencies; on emergencies an enforced TFR or IC deconfliction, and 2 NM from helicopters), the NWCG Fire Traffic Area clearance, CoW 34/35 ADS-B In and CoW 37 close-call reporting, and links a live ADS-B traffic map for situational awareness. It feeds risk hazard 1 and a Crewed aircraft section in the brief. Readings are listed in [docs/crewed-interpretations.md](docs/crewed-interpretations.md).
 
+- **Population under the area (ground risk):** `src/checks/population.ts` reads the 2020 Census grid for the flight area (or route corridor) and the buffered area and shows the highest and average residents per km², a head count and the SORA 2.5 density band. The highest density in the buffered area suggests the "Ground under the area" pick, which the pilot applies with one tap, and feeds risk hazard 6. Readings are listed in [docs/population-interpretations.md](docs/population-interpretations.md).
+
 ## Data sources
 
 All aviation data comes from free FAA public sources:
@@ -69,11 +71,12 @@ The app shows which source and FAA effective dates each check used, and warns wh
 
 ### Data job
 
-`scripts/fetch-data.mjs` runs in the Pages workflow on every deploy and every 15 minutes. It writes three files next to the app:
+`scripts/fetch-data.mjs` runs in the Pages workflow on every deploy and every 15 minutes. It writes four files next to the app:
 
 - `data/tfr.json`: all current TFR areas. The TFR check shows how long ago the list was pulled; it turns to caution after an hour and unknown after three hours, and always points to tfr.faa.gov for the final check.
 - `data/wx.json`: the latest METAR for each station and current TAFs for Florida, Georgia and Alabama (queried one state at a time). aviationweather.gov refuses browser requests from other sites, like tfr.faa.gov. The weather check uses the nearest station within 30 NM and shows how old the observation is.
 - `data/mtr.json`: MTR legs for Florida and neighboring states, rebuilt when a new NASR cycle starts. Width text such as "1 NM EITHER SIDE OF CENTERLINE FROM L TO N" is read leg by leg. Where widths overlap the wider one wins, and a leg with no readable width gets the route's widest width (flagged in the finding).
+- `data/population.dat`: 2020 Census residents per km² on a Florida grid of about 200 m cells (0.9 MB), built from the Census TIGER/Line 2020 block file (`scripts/pop-parse.mjs`). The Census doesn't change, so the job reuses the copy on the live site and downloads the Census file again only when the grid format changes (or with `FORCE_POPULATION=1`). The app saves it on the device the first time it loads, so the ground risk hint works offline. `scripts/check-population.mjs` builds it from the real file and prints a few known places; it runs on pull requests that change the builder.
 
 If the FAA is down, the job keeps the copy already on the site, so the app reports its true age. GitHub pauses scheduled workflows in a public repository after 60 days without a commit; re-enable it from the Actions tab if the TFR age warning appears every time. To try the data locally, run `node scripts/fetch-data.mjs public/data` (needs internet access to the FAA sites) before `npm run dev`.
 
