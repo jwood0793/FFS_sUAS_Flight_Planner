@@ -177,12 +177,29 @@ function airportItems(s: FreqSite, distNm: number, at: string): FreqItem[] {
   return out;
 }
 
-/** Approach / departure (or center, where no approach serves the field) frequencies a nearby airport lists. */
-function atcItems(s: FreqSite): { item: FreqItem; primary: boolean }[] {
+/**
+ * Does a sectorization like "181-360", "091-180 5000 FT & BLW" or "ABV 6000 FT"
+ * cover a flight at low altitude on this bearing from the airport? Text it
+ * can't read counts as covering.
+ */
+export function sectorCovers(sect: string, bearingDeg: number): boolean {
+  const t = sect.toUpperCase();
+  if (/\bABV\b|\bABOVE\b/.test(t)) return false;
+  const m = t.match(/\b(\d{3})\s*-\s*(\d{3})\b/);
+  if (!m) return true;
+  const b = ((bearingDeg % 360) + 360) % 360;
+  const from = Number(m[1]) % 360;
+  const to = Number(m[2]) % 360;
+  return from <= to ? b >= from && b <= to + 0.999 : b >= from || b <= to + 0.999;
+}
+
+/** Approach / departure (or center, where no approach serves the field) frequencies a nearby airport lists for the sector the area is in. */
+function atcItems(s: FreqSite, bearingDeg: number): { item: FreqItem; primary: boolean }[] {
   const out: { item: FreqItem; primary: boolean }[] = [];
   for (const r of s.f) {
     const use = useOf(r);
     if (!/APCH|DEP|CLASS [BC]|TRSA|CENTER/.test(use)) continue;
+    if (r[3] && !sectorCovers(r[3], bearingDeg)) continue;
     const primary = /APCH\/P|CENTER/.test(use);
     const center = /^Z[A-Z]{2}$/.test(r[4] ?? '');
     const name = center ? `${ARTCC_NAME[r[4]!] ?? r[4]} Center` : atcName(r[2] || r[4] || s.id, 'approach');
@@ -234,7 +251,8 @@ export function frequencyPlan(x: FreqInput, data: FreqFile | null): FreqPlan {
     const atc: FreqItem[] = [];
     const seen = new Set<string>();
     for (const { s } of near(data.sites, ATC_NM).slice(0, 12)) {
-      const items = atcItems(s);
+      // Sectors are magnetic bearings from the field; Florida's 5-6 degrees west variation is inside the sector edges' slack.
+      const items = atcItems(s, turf.bearing([s.lon, s.lat], x.center));
       const prim = items.filter((i) => i.primary);
       for (const { item } of prim.length ? prim : items) {
         const k = `${item.who}|${item.freq}`;

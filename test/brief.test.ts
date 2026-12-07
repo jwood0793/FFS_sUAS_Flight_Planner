@@ -12,6 +12,7 @@ import { flightGeography, grow, type LonLat } from '../src/geo/shapes';
 import { PROVISIONS } from '../src/rules/provisions';
 import { toKml } from '../src/geo/kml';
 import { checkCrewed, DEFAULT_CREWED, type CrewedState } from '../src/checks/crewed';
+import { frequencyPlan } from '../src/checks/frequencies';
 
 const SITE: LonLat = [-84.5, 30.3];
 const NOW = new Date('2026-12-07T15:00:00');
@@ -372,5 +373,29 @@ describe('crewed aircraft brief section', () => {
     const b = filled();
     const s = buildBrief(b, ctxFor(b, { crewed: { onScene: 'fixed' } })).find((x) => x.id === 'crewed')!;
     expect(s.items[0].status).toBe('stop');
+  });
+});
+
+describe('communications: frequencies to monitor', () => {
+  it('lists the key frequencies near the area and asks for radios to be set', () => {
+    const b = filled();
+    b.radiosSet = false;
+    const fp = frequencyPlan({ flight, buffered, center: SITE, deconflictNm: 5, mission: 'routine', corridors: [] }, null);
+    const comms = buildBrief(b, { ...ctxFor(b), freq: fp }).find((s) => s.id === 'comms')!;
+    const radios = comms.items.find((i) => i.id === 'radiosSet')!;
+    expect(radios.status).toBe('todo');
+    expect(radios.detail).toMatch(/not on this device/);
+    expect(comms.rules).toContain('NWCG-AirGuard');
+  });
+
+  it('needs the incident air-to-ground channel on emergencies only', () => {
+    const b = filled();
+    const routine = buildBrief(b, ctxFor(b)).find((s) => s.id === 'comms')!.items.find((i) => i.id === 'agPrimary')!;
+    expect(routine.optional).toBe(true);
+    const em = buildBrief(b, ctxFor(b, { risk: { mission: 'emergency' } })).find((s) => s.id === 'comms')!.items.find((i) => i.id === 'agPrimary')!;
+    expect(em.optional).toBe(false);
+    expect(em.status).toBe('todo');
+    b.agPrimary = 'A/G 15 167.525';
+    expect(buildBrief(b, ctxFor(b, { risk: { mission: 'emergency' } })).find((s) => s.id === 'comms')!.items.find((i) => i.id === 'agPrimary')!.status).toBe('done');
   });
 });

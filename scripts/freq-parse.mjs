@@ -51,6 +51,9 @@ const title = (s) =>
  *   wx:     [{ id, type, city, lat, lon, f, phone }]
  *   center: [{ name, artcc, lat, lon, f: [[freq, sect]] }]
  *   fss:    [{ name, fss, lat, lon, f }]
+ *
+ * @param {{ frq: Record<string, string>[], awos?: Record<string, string>[] }} files
+ * @param {number[]} [box]
  */
 export function buildFrequencies({ frq, awos = [] }, box = FREQ_COVERAGE) {
   const sites = new Map();

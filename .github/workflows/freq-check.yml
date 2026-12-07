@@ -9,11 +9,6 @@ on:
       - scripts/freq-parse.mjs
       - scripts/check-freq.mjs
       - .github/workflows/freq-check.yml
-  push:
-    branches: [claude/project-thread-caodpl]
-    paths:
-      - scripts/freq-parse.mjs
-      - scripts/check-freq.mjs
   workflow_dispatch:
 
 permissions:
