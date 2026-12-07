@@ -20,9 +20,13 @@ const TFR_WFS_URL =
 const NASR_BASE_URL = 'https://nfdc.faa.gov/webContent/28DaySub/extra/';
 /** Keep MTR legs that reach this box (Florida plus neighbors), to keep the file small. [w, s, e, n] */
 const MTR_COVERAGE = [-91, 23, -76, 34];
-/** METARs and TAFs for Florida and the edges of Georgia and Alabama. AWC bbox order: minLat,minLon,maxLat,maxLon. */
+/**
+ * METARs and TAFs for Florida, Georgia and Alabama, one state at a time.
+ * AWC thins out large bbox queries (a Florida-sized box returned 43 of about
+ * 97 Florida stations), and "@FL,@GA" in one call returns only the first state.
+ */
 const AWC_API = 'https://aviationweather.gov/api/data';
-const WX_BBOX = '24,-88,31.8,-79.5';
+const WX_STATES = ['FL', 'GA', 'AL'];
 const METAR_KEEP = ['icaoId', 'name', 'lat', 'lon', 'elev', 'obsTime', 'reportTime', 'rawOb', 'temp', 'dewp', 'wdir', 'wspd', 'wgst', 'visib', 'altim', 'clouds', 'wxString', 'fltCat'];
 const TAF_KEEP = ['icaoId', 'name', 'lat', 'lon', 'issueTime', 'validTimeFrom', 'validTimeTo', 'rawTAF', 'fcsts'];
 const TFR_KEEP = ['NOTAM_KEY', 'TITLE', 'LEGAL', 'STATE', 'CNS_LOCATION_ID', 'LAST_MODIFICATION_DATETIME'];
@@ -152,12 +156,13 @@ async function wx() {
   try {
     // AWC asks clients to identify themselves; no contact details are sent.
     const opts = { headers: { 'User-Agent': 'ffs-suas-flight-planner data job' } };
-    const [mRes, tRes] = await Promise.all([
-      fetchWithRetry(`${AWC_API}/metar?bbox=${WX_BBOX}&format=json&hours=2`, opts),
-      fetchWithRetry(`${AWC_API}/taf?bbox=${WX_BBOX}&format=json`, opts),
-    ]);
-    const metars = await mRes.json();
-    const tafs = await tRes.json();
+    // AWC answers 204 with an empty body when a state has nothing.
+    const list = async (kind, st) => {
+      const text = await (await fetchWithRetry(`${AWC_API}/${kind}?ids=@${st}&format=json`, opts)).text();
+      return text.trim() ? JSON.parse(text) : [];
+    };
+    const metars = (await Promise.all(WX_STATES.map((st) => list('metar', st)))).flat();
+    const tafs = (await Promise.all(WX_STATES.map((st) => list('taf', st)))).flat();
     if (!Array.isArray(metars) || !Array.isArray(tafs)) throw new Error('aviationweather.gov returned no list');
     // Keep only the newest METAR per station.
     const latest = new Map();

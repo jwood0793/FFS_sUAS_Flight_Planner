@@ -380,20 +380,31 @@ async function loadModel(at: LonLat, signal?: AbortSignal): Promise<ModelForecas
   return m;
 }
 
+/**
+ * The smoke service returns at most about 20 rasters per getSamples call and
+ * skips hours when asked for a long range, so ask in 12-hour pieces.
+ */
 async function loadSmoke(at: LonLat, signal?: AbortSignal): Promise<SmokeHour[]> {
   const now = Date.now();
-  const body = new URLSearchParams({
-    geometry: JSON.stringify({ x: at[0], y: at[1], spatialReference: { wkid: 4326 } }),
-    geometryType: 'esriGeometryPoint',
-    time: `${now - 2 * 36e5},${now + 72 * 36e5}`,
-    returnFirstValueOnly: 'false',
-    outFields: 'idp_validtime,idp_validendtime,idp_issueddate',
-    f: 'json',
-  });
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const json = (await getJson(`${SMOKE_IMAGE_SERVER}/getSamples`, signal, { method: 'POST', body })) as any;
-  if (json?.error) throw new Error(json.error.message ?? 'smoke service error');
-  return parseSmokeSamples(json);
+  const pieces: [number, number][] = [];
+  for (let t = now - 2 * 36e5; t < now + 70 * 36e5; t += 12 * 36e5) pieces.push([t, t + 12 * 36e5]);
+  const parts = await Promise.all(
+    pieces.map(async ([t0, t1]) => {
+      const body = new URLSearchParams({
+        geometry: JSON.stringify({ x: at[0], y: at[1], spatialReference: { wkid: 4326 } }),
+        geometryType: 'esriGeometryPoint',
+        time: `${t0},${t1}`,
+        returnFirstValueOnly: 'false',
+        outFields: 'idp_validtime,idp_validendtime,idp_issueddate',
+        f: 'json',
+      });
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const json = (await getJson(`${SMOKE_IMAGE_SERVER}/getSamples`, signal, { method: 'POST', body })) as any;
+      if (json?.error) throw new Error(json.error.message ?? 'smoke service error');
+      return json?.samples ?? [];
+    }),
+  );
+  return parseSmokeSamples({ samples: parts.flat() });
 }
 
 const STATION_KEY = 'wx:stations';
