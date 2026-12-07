@@ -10,6 +10,7 @@ import { ON_SCENE_LABEL, SEPARATION_LABEL, ADSB_LABEL } from './checks/crewed';
 import { worst } from './checks/types';
 import { isComplete, type LonLat } from './geo/shapes';
 import { toKml } from './geo/kml';
+import { parseCoordinates, formatDDM, formatDD } from './geo/coords';
 import { ftToM, mToFt, mphToMs, fmtNm, mToNm, nmToM } from './geo/units';
 import { PROVISIONS, AUTHORIZATIONS } from './rules/provisions';
 import { downloadPack, packSummary, clearPack } from './data/store';
@@ -69,6 +70,10 @@ let corridorWidthFt = plan.shape?.kind === 'corridor' ? Math.round(mToFt(plan.sh
 let circleRadiusNm = plan.shape?.kind === 'circle' ? Math.round(mToNm(plan.shape.radiusM) * 100) / 100 : 0.25;
 
 const mapView = new MapView($('#map'));
+/** Message under the coordinate box: a parse error, or null. */
+let coordError: string | null = null;
+let coordNote = '';
+let coordText = plan.mark?.text ?? '';
 
 // ---------- Tabs ----------
 function showTab(name: string) {
@@ -141,6 +146,24 @@ function renderArea() {
   const pressed = (m: DrawMode) => String(mapView.mode === m);
   $('#tab-area').innerHTML = `
     <h2>Flight area</h2>
+    <div class="row coord-row">
+      <label class="field">Go to coordinates (lat, long)
+        <input id="coord" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go"
+          placeholder="29 39.096 N, 82 19.488 W" value="${esc(coordText)}" /></label>
+      <button class="btn primary" id="coord-go">Go</button>
+    </div>
+    ${
+      coordError
+        ? `<p class="hint err" role="alert">${esc(coordError)}</p>`
+        : plan.mark
+          ? `<p class="hint">Marked <strong>${esc(formatDDM(plan.mark.at))}</strong> (${esc(formatDD(plan.mark.at))}).${coordNote ? ` ${esc(coordNote)}` : ''}</p>
+             <div class="row">
+               <button class="btn" id="mark-circle">Circle around it</button>
+               <button class="btn" id="mark-center">Center map</button>
+               <button class="btn" id="mark-clear">Remove mark</button>
+             </div>`
+          : '<p class="hint">Decimal degrees, degrees and decimal minutes, or degrees minutes seconds.</p>'
+    }
     <div class="seg" role="group" aria-label="Drawing tool">
       <button class="btn" data-mode="circle" aria-pressed="${pressed('circle')}">Circle</button>
       <button class="btn" data-mode="polygon" aria-pressed="${pressed('polygon')}">Polygon</button>
@@ -234,6 +257,50 @@ function renderArea() {
     } catch (e) {
       alertHint(`Location unavailable: ${(e as Error).message}`);
     }
+  });
+  const goToCoords = () => {
+    const text = (coordText = ($('#coord') as HTMLInputElement).value.trim());
+    const r = parseCoordinates(text);
+    if (!r.ok) {
+      coordError = r.error;
+      renderArea();
+      ($('#coord') as HTMLInputElement).focus();
+      return;
+    }
+    coordError = null;
+    coordNote = `Read as ${r.format === 'DD' ? 'decimal degrees' : r.format === 'DDM' ? 'degrees and decimal minutes' : 'degrees, minutes and seconds'}${r.assumedWest ? '; longitude taken as West' : ''}. Check it before you fly.`;
+    plan.mark = { at: r.at, text };
+    mapView.setMark(r.at, 'Entered point', true);
+    if (mapView.mode === 'circle') handleTap(r.at);
+    else {
+      savePlan();
+      renderArea();
+    }
+  };
+  $('#coord-go').addEventListener('click', goToCoords);
+  $('#coord').addEventListener('input', (e) => (coordText = (e.target as HTMLInputElement).value));
+  $('#coord').addEventListener('keydown', (e) => {
+    if ((e as KeyboardEvent).key === 'Enter') {
+      e.preventDefault();
+      goToCoords();
+    }
+  });
+  document.getElementById('mark-circle')?.addEventListener('click', () => {
+    if (!plan.mark) return;
+    plan.shape = { kind: 'circle', center: plan.mark.at, radiusM: nmToM(circleRadiusNm) };
+    mapView.setCursor('none');
+    invalidateResults();
+    recompute(true);
+    renderArea();
+  });
+  document.getElementById('mark-center')?.addEventListener('click', () => plan.mark && mapView.setMark(plan.mark.at, 'Entered point', true));
+  document.getElementById('mark-clear')?.addEventListener('click', () => {
+    plan.mark = null;
+    coordNote = '';
+    coordText = '';
+    mapView.setMark(null);
+    savePlan();
+    renderArea();
   });
   document.getElementById('undo')?.addEventListener('click', () => {
     draftPts.pop();
@@ -752,6 +819,7 @@ async function renderData() {
 
 // ---------- Start ----------
 recompute(!!plan.shape);
+if (plan.mark) mapView.setMark(plan.mark.at, 'Entered point', !plan.shape);
 renderArea();
 renderChecks();
 
