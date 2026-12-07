@@ -8,6 +8,7 @@
  *   CoW = 14 CFR 91.113 Certificate of Waiver 91.113-2025-00043 (eff. May 1 2025 to May 31 2029)
  *   POL = FFS UAS Policy and Procedures
  *   OG  = FFS UAS Operator's Guide 2026
+ *   FFS = FFS UAS program decisions not yet written into the policy (confirmed by James, Dec 2026)
  *
  * Text is quoted or closely paraphrased from the documents. If a document is
  * reissued, update this file and the effective dates below.
@@ -15,7 +16,7 @@
 
 export interface Provision {
   id: string;
-  doc: 'COA' | 'CoW' | 'POL' | 'OG' | 'CFR' | 'SORA';
+  doc: 'COA' | 'CoW' | 'POL' | 'OG' | 'CFR' | 'SORA' | 'FFS';
   ref: string;
   title: string;
   text: string;
@@ -218,6 +219,182 @@ const list: Provision[] = [
     ref: 'JARUS SORA semantic model; FFS scope A12',
     title: 'Buffered operating area',
     text: 'The drawn flight area (flight geography) is grown by a contingency margin (GPS and position-holding error, reaction time, and stopping distance) and then by a ground-risk buffer (1:1 with the maximum height for multirotors). Every airspace check runs on the buffered area, so a hazard just outside the drawn line is still caught. FFS adopted this idea from the SORA paper (Schnüriger et al. 2025) without adopting full SORA.',
+  },
+  // ---------- Authorization check (scope section B) ----------
+  {
+    id: 'COA-dates',
+    doc: 'COA',
+    ref: 'Cover page',
+    title: 'COA effective dates',
+    text: 'The certificate is effective from October 20, 2026, to October 19, 2028, inclusive, and is subject to cancellation at any time upon notice by the Administrator.',
+  },
+  {
+    id: 'COA-A2',
+    doc: 'COA',
+    ref: 'Special Provision A.2',
+    title: 'Copy at each operating location',
+    text: 'A copy of the COA including the special limitations must be immediately available to all operational personnel at each operating location whenever UAS operations are conducted.',
+  },
+  {
+    id: 'COA-B1',
+    doc: 'COA',
+    ref: 'Special Provision B.1',
+    title: 'Visual line of sight',
+    text: 'The UA must be operated within visual line of sight (VLOS) of the Pilot in Command (PIC) and the person manipulating the flight controls at all times, using human vision unaided by any device other than corrective lenses. Visual observers allow the PIC to conduct other mission-critical duties (such as checking displays) while still ensuring situational awareness of the UA.',
+  },
+  {
+    id: 'COA-C1',
+    doc: 'COA',
+    ref: 'Special Provision C.1',
+    title: '(D) NOTAM 24 to 72 hours ahead',
+    text: 'A Distant (D) NOTAM must be issued prior to conducting UAS operations not more than 72 hours in advance, but not less than 24 hours prior to the operation for routine operations. File through local base operations or the (D) NOTAM issuing authority, or call the NOTAM Flight Service Station at 1-877-4-US-NTMS (1-877-487-6867). They need: (1) name and contact information of the pilot filing; (2) location, altitude and operating area; (3) time and nature of the activity.',
+  },
+  {
+    id: 'COA-C3',
+    doc: 'COA',
+    ref: 'Special Provision C.3',
+    title: 'Cancel the NOTAM',
+    text: 'Operator must cancel (D) NOTAMs when UAS operations are completed or will not be conducted.',
+  },
+  {
+    id: 'COA-C4',
+    doc: 'COA',
+    ref: 'Special Provision C.4',
+    title: 'First responder NOTAM exception',
+    text: 'For first responders only. Due to the immediacy of some emergency management operations, the (D) NOTAM may be issued as soon as practical before flight, and if the issuance of a (D) NOTAM may endanger the safety of persons on the ground, it may be excluded. If the (D) NOTAM is not issued, the proponent must be prepared to provide justification to the FAA upon request.',
+  },
+  {
+    id: 'COA-E',
+    doc: 'COA',
+    ref: 'Special Provision E',
+    title: 'Night operations',
+    text: 'Small UAS operations may be conducted at night, as defined in 14 CFR 1.1, provided: (1) all operations use one or more VOs; (2) the remote PIC and VO are trained, with documentation, to recognize and overcome visual illusions caused by darkness and understand physiological conditions which may degrade night vision; (3) the sUA has lighted anti-collision lighting visible from no less than 3 statute miles, and position lighting per 91.209.',
+  },
+  {
+    id: 'CoW-dates',
+    doc: 'CoW',
+    ref: 'Cover page',
+    title: 'CoW effective dates',
+    text: 'This Certificate of Waiver is effective from May 1, 2025, to May 31, 2029, and is subject to cancellation at any time upon notice by the Administrator.',
+  },
+  {
+    id: 'CoW-2',
+    doc: 'CoW',
+    ref: 'Provision 2',
+    title: 'Not combined with other waivers',
+    text: 'This Waiver may not be combined with any other waiver(s), authorization(s), or exemption(s) without specific authorization from the FAA.',
+  },
+  {
+    id: 'CoW-4',
+    doc: 'CoW',
+    ref: 'Provision 4',
+    title: 'Copy at the ground control station',
+    text: 'A copy of this Waiver must be accessible and available to the remote PIC at the ground control station during sUA operations under this Waiver. A digital copy is acceptable.',
+  },
+  {
+    id: 'CoW-9',
+    doc: 'CoW',
+    ref: 'Provision 9',
+    title: 'With a COA, the most restrictive provision applies',
+    text: 'If operations under this Waiver are being conducted in conjunction with a COA or grant of exemption, then all provisions of those documents must be complied with in addition to the provisions of this Waiver. If there is a conflict in provisions between the documents, the Operator is responsible to comply with the most restrictive provision.',
+  },
+  {
+    id: 'CoW-12',
+    doc: 'CoW',
+    ref: 'Provision 12',
+    title: 'Anti-collision lighting and night training',
+    text: 'The sUA must be equipped with anti-collision lighting visible to 1 statute mile for daytime operations and 3 statute miles for civil twilight and/or night operations, plus position lighting per 91.209. Before civil twilight or night operations the remote PIC and VO (if used) must be trained, with documentation, to recognize and overcome visual illusions caused by darkness.',
+  },
+  {
+    id: 'CoW-31',
+    doc: 'CoW',
+    ref: 'Provision 31',
+    title: 'Emergencies beyond the CoW: SGI',
+    text: 'For emergency operations where the operator needs to exceed the limitations of this CoW, a request for a Special Governmental Interest COA/Waiver must be submitted to the FAA\'s System Operations Support Center: https://www.faa.gov/uas/advanced_operations/emergency_situations/.',
+  },
+  {
+    id: 'CoW-34',
+    doc: 'CoW',
+    ref: 'Provisions 34 and 35',
+    title: 'ADS-B In detection',
+    text: 'Must use a detection system to identify aircraft that are transmitting on ADS-B Out (978 MHz and 1090 MHz). ADS-B Out transmissions must be received through a sensor or receiver owned, operated or controlled by the Operator, onboard the UA itself, or an FAA approved UTM third party data service provider.',
+  },
+  {
+    id: 'FFS-NOTAM',
+    doc: 'FFS',
+    ref: 'FFS NOTAM rule (scope doc, confirmed Dec 1 2026)',
+    title: 'NOTAM for every COA or CoW flight',
+    text: 'FFS files a (D) NOTAM for every flight under the COA or the CoW. A flight under Part 107 does not need one, though filing is optional. (POL V.1.m currently ties the NOTAM to ELOS, BVLOS, night and aerial ignition missions; this FFS rule is broader for COA and CoW flights.)',
+  },
+  {
+    id: 'POL-I3a',
+    doc: 'POL',
+    ref: 'Section I.3',
+    title: 'Authorization paths FFS may fly under',
+    text: 'FFS UAS operations may be conducted: (a) under 14 CFR Part 107; (b) under 14 CFR Part 91 for public aircraft operations; (c) under an active FAA UAS Certificate of Waiver (CoW) or Certificate of Authorization (COA); (d) under a standalone CoW or COA for a specific mission, reviewed and coordinated with the UAS Operations Manager before submittal to the FAA.',
+  },
+  {
+    id: 'POL-IV2a',
+    doc: 'POL',
+    ref: 'Section IV.2.a.iv',
+    title: 'Trainees without a qualified UASP',
+    text: 'Trainees must be observed completing all Taskbook tasks by a fully qualified FFS UASP. An FFS UASP (T) may operate the UAS for training and proficiency purposes without the presence of a fully qualified UASP, in non-emergency situations only.',
+  },
+  {
+    id: 'POL-V1k',
+    doc: 'POL',
+    ref: 'Section V.1.k',
+    title: 'Two-person crew',
+    text: 'All UAS operations conducting Extended Visual Line of Sight (ELOS), Beyond Visual Line of Sight (BVLOS), Nighttime Operations, and Aerial Ignition missions will always consist of, at minimum, a two person UAS flight crew: the RPIC and a VO. Additional Remote Pilots and VOs may be appointed by the RPIC if necessary for mission success.',
+  },
+  {
+    id: 'POL-V1l',
+    doc: 'POL',
+    ref: 'Section V.1.l',
+    title: 'Trainee supervision',
+    text: 'A UASP(T) may not conduct an Extended Visual Line of Sight (ELOS), Beyond Visual Line of Sight (BVLOS), Nighttime Operation, or Aerial Ignition mission without the direct supervision of a fully qualified UASP.',
+  },
+  {
+    id: 'POL-VI1',
+    doc: 'POL',
+    ref: 'Section VI.1.b to VI.1.e, VI.1.k',
+    title: 'Aerial ignition crew',
+    text: 'No person may act as Remote Pilot or RPIC while also performing the duties of Burn Boss/IC. Aerial ignition missions may only be led by a fully qualified FFS UASP; a UASP(T) may act as Remote Pilot under direct supervision of a fully qualified UASP. Ignition missions always have at least a two person crew (RPIC and VO). The RPIC may not execute any aerial ignition without the approval of the assigned Burn Boss/IC on scene.',
+  },
+  {
+    id: 'CFR-107.29',
+    doc: 'CFR',
+    ref: '14 CFR 107.29',
+    title: 'Part 107 night and civil twilight',
+    text: 'No person may operate a small UAS at night, or during civil twilight, unless the small unmanned aircraft has lighted anti-collision lighting visible for at least 3 statute miles with a flash rate sufficient to avoid a collision. For night operations the remote pilot must also have completed the current knowledge test or recurrent training.',
+  },
+  {
+    id: 'CFR-107.31',
+    doc: 'CFR',
+    ref: '14 CFR 107.31',
+    title: 'Part 107 visual line of sight',
+    text: 'With vision unaided by any device other than corrective lenses, the remote PIC, the VO (if one is used), and the person manipulating the controls must be able to see the unmanned aircraft throughout the entire flight. Throughout the flight, that ability must be exercised by either the VO or the remote PIC and person manipulating the controls. BVLOS needs a waiver.',
+  },
+  {
+    id: 'CFR-107.36',
+    doc: 'CFR',
+    ref: '14 CFR 107.36',
+    title: 'No hazardous material under Part 107',
+    text: 'A small unmanned aircraft may not carry hazardous material.',
+  },
+  {
+    id: 'CFR-107.41',
+    doc: 'CFR',
+    ref: '14 CFR 107.41',
+    title: 'Part 107 in controlled airspace',
+    text: 'No person may operate a small unmanned aircraft in Class B, Class C, or Class D airspace or within the lateral boundaries of the surface area of Class E airspace designated for an airport unless that person has prior authorization from Air Traffic Control (LAANC up to the UAS Facility Map ceiling, or FAADroneZone).',
+  },
+  {
+    id: 'CFR-107.51',
+    doc: 'CFR',
+    ref: '14 CFR 107.51(b)',
+    title: 'Part 107 altitude',
+    text: 'The altitude of the small unmanned aircraft cannot be higher than 400 feet above ground level, unless the small unmanned aircraft is flown within a 400-foot radius of a structure and does not fly higher than 400 feet above the structure\'s immediate uppermost limit.',
   },
 ];
 
