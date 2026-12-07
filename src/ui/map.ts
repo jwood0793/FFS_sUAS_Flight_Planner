@@ -25,6 +25,7 @@ export class MapView {
   private draftLayer = L.layerGroup();
   private hazardLayer = L.layerGroup();
   private highlightLayer = L.layerGroup();
+  private markLayer = L.layerGroup();
   mode: DrawMode = 'none';
   draft: LonLat[] = [];
   onTap: (at: LonLat) => void = () => {};
@@ -51,6 +52,7 @@ export class MapView {
     this.planLayer.addTo(this.map);
     this.draftLayer.addTo(this.map);
     this.highlightLayer.addTo(this.map);
+    this.markLayer.addTo(this.map);
     L.control.scale({ imperial: true, metric: false }).addTo(this.map);
     this.map.on('click', (e: L.LeafletMouseEvent) => this.onTap([e.latlng.lng, e.latlng.lat]));
   }
@@ -128,6 +130,28 @@ export class MapView {
         L.geoJSON(f.shape as never, { style: { color, weight: 2, fillOpacity: 0.12 }, interactive: false }).addTo(this.hazardLayer);
       }
     }
+  }
+
+  /** Marks a typed-in point with a crosshair. With center, also moves the map to it. */
+  setMark(at: LonLat | null, label = '', center = false) {
+    this.markLayer.clearLayers();
+    if (!at) return;
+    const svg =
+      '<svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true">' +
+      '<circle cx="20" cy="20" r="9" fill="none" stroke="#fff" stroke-width="5"/>' +
+      '<path d="M20 2v10M20 28v10M2 20h10M28 20h10" stroke="#fff" stroke-width="5"/>' +
+      '<circle cx="20" cy="20" r="9" fill="none" stroke="#111827" stroke-width="2.5"/>' +
+      '<path d="M20 2v10M20 28v10M2 20h10M28 20h10" stroke="#111827" stroke-width="2.5"/>' +
+      '<circle cx="20" cy="20" r="2.5" fill="#dc2626"/></svg>';
+    // Not interactive, so a tap on it still reaches the map (e.g. to set a circle center).
+    L.marker(ll(at), {
+      icon: L.divIcon({ html: svg, className: 'mark-icon', iconSize: [40, 40], iconAnchor: [20, 20] }),
+      interactive: false,
+      keyboard: false,
+    })
+      .bindTooltip(label, { permanent: true, direction: 'right', className: 'lbl', offset: [16, 0] })
+      .addTo(this.markLayer);
+    if (center) this.map.setView(ll(at), Math.max(this.map.getZoom(), 13));
   }
 
   highlight(shape: Feature | FeatureCollection | undefined) {

@@ -24,6 +24,8 @@ export interface Plan {
   groundRiskOverrideM: number | null;
   deconflictNm: number;
   lrz: { name: string; at: LonLat }[];
+  /** Point typed in by the pilot, marked on the map to build the area around. */
+  mark: { at: LonLat; text: string } | null;
   // Mission and crew (authorization check, scope section B)
   los: Los;
   /** 'auto' works it out from the planned start, duration and the sun. */
@@ -55,6 +57,7 @@ export const DEFAULT_PLAN: Plan = {
   groundRiskOverrideM: null,
   deconflictNm: 5,
   lrz: [],
+  mark: null,
   los: 'VLOS',
   light: 'auto',
   mission: 'routine',

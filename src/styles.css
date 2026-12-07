@@ -185,3 +185,8 @@ details.suggest > summary { cursor: pointer; color: var(--brand-2); font-weight:
 .freq-table td.mhz { width: 7em; white-space: nowrap; font-weight: 600; font-variant-numeric: tabular-nums; }
 .freq-table tr.key td.mhz { font-size: 16px; }
 .freq-table .detail { color: var(--muted); font-size: 13px; }
+.mark-icon { background: none; border: none; }
+.coord-row { align-items: flex-end; }
+.coord-row label.field { flex: 3 1 220px; }
+.coord-row input { font-variant-numeric: tabular-nums; }
+p.hint.err { color: var(--stop, #b3261e); }
