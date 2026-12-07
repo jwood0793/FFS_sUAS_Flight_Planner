@@ -8,7 +8,7 @@
 //             ARTCC remote sites (RCAG) and Flight Service outlets (RCO))
 //   AWOS.csv  ASOS/AWOS phone numbers
 //
-// Only civil VHF voice frequencies (118.000 to 136.975 MHz) are kept: UHF
+// Only civil VHF voice frequencies (118.000 to 136.975 MHz, less 121.5) are kept: UHF
 // military and VHF low band need radios crews don't carry, and navaids are not
 // voice. Procedure-specific rows (STARs, DPs) and 121.5 are dropped; the app
 // lists 121.5 itself.
@@ -27,7 +27,7 @@ export function vhf(raw) {
   const m = String(raw ?? '').trim().match(/^(\d{2,3}\.\d{1,4})$/);
   if (!m) return null;
   const f = Number(m[1]);
-  if (!(f >= 118 && f < 137)) return null;
+  if (!(f >= 118 && f < 137) || f === 121.5) return null;
   const t = String(f);
   return t.includes('.') ? t : `${t}.0`;
 }
@@ -99,13 +99,19 @@ export function buildFrequencies({ frq, awos = [] }, box = FREQ_COVERAGE) {
       else if (!s.twr) s.twr = ftype;
       if (r.TOWER_HRS && !s.hrs) s.hrs = r.TOWER_HRS.trim();
     }
+    const own = r.FACILITY === id;
+    const tc = String(r.TOWER_OR_COMM_CALL ?? '').trim();
+    const ac = String(r.PRIMARY_APPROACH_RADIO_CALL ?? '').trim();
+    // Center frequencies reach an airport through a remote site (RCAG): name
+    // the ARTCC as the provider and the site in the remark.
+    const viaRcag = ftype === 'RCAG';
     const row = [
       f,
       use,
-      String(r.TOWER_OR_COMM_CALL ?? '').trim() || String(r.PRIMARY_APPROACH_RADIO_CALL ?? '').trim(),
+      own ? tc || ac : viaRcag ? '' : ac || tc,
       String(r.SECTORIZATION ?? '').trim(),
-      r.FACILITY === id ? '' : String(r.FACILITY ?? '').trim(),
-      /APT REMARK|GCO/.test(use) ? String(r.REMARK ?? '').trim().slice(0, 160) : '',
+      own ? '' : viaRcag ? String(r.ARTCC_OR_FSS_ID ?? '').trim() : String(r.FACILITY ?? '').trim(),
+      /APT REMARK|GCO/.test(use) ? String(r.REMARK ?? '').trim().slice(0, 160) : viaRcag ? `${title(r.FAC_NAME)} remote site` : '',
     ];
     if (!s.f.some((x) => x[0] === row[0] && x[1] === row[1] && x[3] === row[3])) s.f.push(row);
     sites.set(id, s);
