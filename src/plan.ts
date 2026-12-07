@@ -7,6 +7,7 @@ import { groundElevation } from './data/elevation';
 import { evaluate, type AirspaceReport } from './checks';
 import type { CheckContext } from './checks/types';
 import type { DatasetId } from './data/sources';
+import type { Los, Light, Mission, NearStructure, PathChoice, AuthInput } from './checks/authorization';
 
 export interface Plan {
   name: string;
@@ -17,6 +18,18 @@ export interface Plan {
   groundRiskOverrideM: number | null;
   deconflictNm: number;
   lrz: { name: string; at: LonLat }[];
+  // Mission and crew (authorization check, scope section B)
+  los: Los;
+  light: Light;
+  mission: Mission;
+  nearStructure: NearStructure;
+  pilot: 'uasp' | 'trainee';
+  supervisor: string;
+  hasVO: boolean;
+  /** Planned start, local time, as an <input type="datetime-local"> value; blank if not set. */
+  flightStart: string;
+  notamNumber: string;
+  authChoice: PathChoice;
 }
 
 export const DEFAULT_PLAN: Plan = {
@@ -28,7 +41,37 @@ export const DEFAULT_PLAN: Plan = {
   groundRiskOverrideM: null,
   deconflictNm: 5,
   lrz: [],
+  los: 'VLOS',
+  light: 'day',
+  mission: 'routine',
+  nearStructure: 'none',
+  pilot: 'uasp',
+  supervisor: '',
+  hasVO: false,
+  flightStart: '',
+  notamNumber: '',
+  authChoice: 'auto',
 };
+
+/** Inputs for the authorization check from the plan and its geometry. */
+export function authInput(plan: Plan, geo: Geometry | null, now = new Date()): AuthInput {
+  const start = plan.flightStart ? new Date(plan.flightStart) : null;
+  return {
+    altitudeFt: plan.altitudeFt,
+    los: plan.los,
+    light: plan.light,
+    mission: plan.mission,
+    nearStructure: plan.nearStructure,
+    pilot: plan.pilot,
+    supervisor: plan.supervisor,
+    hasVO: plan.hasVO,
+    flightStart: start && !Number.isNaN(start.getTime()) ? start : null,
+    notamNumber: plan.notamNumber,
+    choice: plan.authChoice,
+    notam: geo ? geo.notam : null,
+    now,
+  };
+}
 
 export interface Geometry {
   flight: Area;
@@ -69,6 +112,7 @@ export interface RunResult {
   tfrFetchedAt: string;
   groundFt: number;
   groundAssumed: boolean;
+  ranAt: string;
 }
 
 export async function runChecks(plan: Plan, geo: Geometry, signal?: AbortSignal): Promise<RunResult> {
@@ -99,5 +143,5 @@ export async function runChecks(plan: Plan, geo: Geometry, signal?: AbortSignal)
     obstacles: get('obstacles'),
     tfr,
   });
-  return { report, layers, tfrSource: tfr.source, tfrFetchedAt: tfr.fetchedAt, groundFt: ground.ft, groundAssumed: ctx.groundAssumed };
+  return { report, layers, tfrSource: tfr.source, tfrFetchedAt: tfr.fetchedAt, groundFt: ground.ft, groundAssumed: ctx.groundAssumed, ranAt: ctx.now.toISOString() };
 }

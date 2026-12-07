@@ -1,7 +1,7 @@
 import type { Feature } from 'geojson';
 import type { CheckContext, CheckResult, Status } from './types';
 import { worst } from './types';
-import { checkClassAirspace, checkUasfm } from './classAirspace';
+import { checkClassAirspace, checkUasfm, type ClassFacts } from './classAirspace';
 import { checkSua } from './sua';
 import { checkMtr, type MtrCorridor } from './mtr';
 import { checkTfr } from './tfr';
@@ -19,8 +19,26 @@ export interface AirspaceData {
   tfr: TfrSnapshot;
 }
 
+/**
+ * What the authorization check needs to know about the airspace, pulled out
+ * of the individual check results. A null or 'unknown' value means the data
+ * could not be loaded.
+ */
+export interface AirspaceFacts {
+  /** Controlled airspace reached at the planned altitude, or null if unknown. */
+  controlled: ClassFacts | null;
+  /** Lowest UASFM grid ceiling touching the area; null if no grid cells; undefined if unknown. */
+  uasfmMinFt: number | null | undefined;
+  tfr: Status;
+  /** 'stop' when a restricted or prohibited area reaches the drawn area at the planned altitude. */
+  regulatorySua: Status;
+  /** 'stop' when the drawn area is inside a COA H standoff ring. */
+  coaStandoff: Status;
+}
+
 export interface AirspaceReport {
   overall: Status;
+  facts: AirspaceFacts;
   checks: CheckResult[];
   corridors: MtrCorridor[];
   rings: { a: Airport; nm: number }[];
@@ -43,6 +61,15 @@ export function evaluate(ctx: CheckContext, data: AirspaceData): AirspaceReport 
 
   const { corridors, ...mtrResult } = mtr;
   const { rings, ...standoffResult } = standoff;
-  const checks: CheckResult[] = [tfr, sua, cls, uasfm, standoffResult, mtrResult, decon, obstacles];
-  return { overall: worst(checks.map((c) => c.status)), checks, corridors, rings, airports: airports ?? [] };
+  const { facts: classFacts, ...clsResult } = cls;
+  const { minCeilingFt, ...uasfmResult } = uasfm;
+  const checks: CheckResult[] = [tfr, sua, clsResult, uasfmResult, standoffResult, mtrResult, decon, obstacles];
+  const facts: AirspaceFacts = {
+    controlled: classFacts,
+    uasfmMinFt: minCeilingFt,
+    tfr: tfr.status,
+    regulatorySua: sua.status === 'unknown' ? 'unknown' : sua.findings.some((f) => f.status === 'stop') ? 'stop' : 'clear',
+    coaStandoff: standoff.status,
+  };
+  return { overall: worst(checks.map((c) => c.status)), facts, checks, corridors, rings, airports: airports ?? [] };
 }

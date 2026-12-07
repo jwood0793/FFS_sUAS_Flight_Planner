@@ -1,7 +1,9 @@
 import './styles.css';
 import { MapView, type DrawMode } from './ui/map';
 import { $, esc, download, STATUS_LABEL } from './ui/dom';
-import { DEFAULT_PLAN, planGeometry, runChecks, type Plan, type Geometry, type RunResult } from './plan';
+import { DEFAULT_PLAN, planGeometry, runChecks, authInput, type Plan, type Geometry, type RunResult } from './plan';
+import { checkAuthorization, PATH_LABEL } from './checks/authorization';
+import { worst } from './checks/types';
 import { isComplete, type LonLat } from './geo/shapes';
 import { toKml } from './geo/kml';
 import { ftToM, mToFt, mphToMs, fmtNm, mToNm, nmToM } from './geo/units';
@@ -139,6 +141,20 @@ function renderArea() {
       <label class="field">Ground-risk buffer (ft, blank = auto)<input id="grb" type="number" inputmode="numeric" min="0" step="10" value="${plan.groundRiskOverrideM != null ? Math.round(mToFt(plan.groundRiskOverrideM)) : ''}" /></label>
       <label class="field">Crewed aircraft search (NM)<input id="decon" type="number" inputmode="decimal" min="1" max="15" step="1" value="${plan.deconflictNm}" /></label>
     </div>
+
+    <h2>Mission and crew <button class="why" data-rules="POL-I3a,POL-V1k,POL-V1l,FFS-NOTAM">Why?</button></h2>
+    <div class="grid2">
+      ${select('mission', 'Mission type', plan.mission, [['routine', 'Routine'], ['emergency', 'Emergency response'], ['training', 'Training'], ['ignition', 'Aerial ignition']])}
+      ${select('los', 'Line of sight', plan.los, [['VLOS', 'VLOS'], ['ELOS', 'ELOS (VO keeps sight)'], ['BVLOS', 'BVLOS']])}
+      ${select('light', 'Light', plan.light, [['day', 'Day'], ['twilight', 'Civil twilight'], ['night', 'Night']])}
+      ${select('near', 'Close to a structure?', plan.nearStructure, [['none', 'No'], ['within400', 'Within 400 ft of it'], ['within50', 'Within 50 ft of it']])}
+      ${select('pilot', 'Pilot', plan.pilot, [['uasp', 'Qualified UASP'], ['trainee', 'UASP trainee']])}
+      ${select('vo', 'Visual observer', plan.hasVO ? 'yes' : 'no', [['no', 'None'], ['yes', 'At least one VO']])}
+      <label class="field ${plan.pilot === 'trainee' ? '' : 'hidden'}">Supervising UASP<input id="sup" type="text" autocomplete="name" value="${esc(plan.supervisor)}" /></label>
+      <label class="field">Planned start<input id="start" type="datetime-local" value="${esc(plan.flightStart)}" /></label>
+      ${select('choice', 'Authorization', plan.authChoice, [['auto', 'Pick for me'], ['coa', 'COA'], ['cow', 'CoW'], ['coa+cow', 'COA + CoW'], ['part107', 'Part 107']])}
+      <label class="field">NOTAM number, once filed<input id="notam-no" type="text" placeholder="e.g. 12/345" value="${esc(plan.notamNumber)}" /></label>
+    </div>
     ${
       geo
         ? `<h2>Buffered operating area <button class="why" data-rules="SORA-buffer,COA-I1b">Why?</button></h2>
@@ -201,9 +217,34 @@ function renderArea() {
   onNum('#cv', (v) => (plan.contingencyOverrideM = v === '' ? null : ftToM(Number(v))));
   onNum('#grb', (v) => (plan.groundRiskOverrideM = v === '' ? null : ftToM(Number(v))));
   onNum('#decon', (v) => (plan.deconflictNm = Math.min(15, Math.max(1, Number(v) || 5))));
+  // Mission and crew fields change only the authorization check, so the
+  // airspace results stay and the Checks tab re-renders.
+  const onMission = (id: string, apply: (v: string) => void, rerender = false) =>
+    $(id).addEventListener('change', (e) => {
+      apply((e.target as HTMLInputElement).value);
+      savePlan();
+      renderChecks();
+      if (rerender) renderArea();
+    });
+  onMission('#mission', (v) => (plan.mission = v as Plan['mission']));
+  onMission('#los', (v) => (plan.los = v as Plan['los']));
+  onMission('#light', (v) => (plan.light = v as Plan['light']));
+  onMission('#near', (v) => (plan.nearStructure = v as Plan['nearStructure']));
+  onMission('#pilot', (v) => (plan.pilot = v as Plan['pilot']), true);
+  onMission('#vo', (v) => (plan.hasVO = v === 'yes'));
+  onMission('#sup', (v) => (plan.supervisor = v.trim()));
+  onMission('#start', (v) => (plan.flightStart = v));
+  onMission('#choice', (v) => (plan.authChoice = v as Plan['authChoice']));
+  onMission('#notam-no', (v) => (plan.notamNumber = v.trim()));
   $('#run').addEventListener('click', run);
   $('#kml').addEventListener('click', exportKml);
   bindWhy($('#tab-area'));
+}
+
+function select(id: string, label: string, value: string, options: [string, string][]): string {
+  return `<label class="field">${esc(label)}<select id="${id}">${options
+    .map(([v, t]) => `<option value="${esc(v)}" ${v === value ? 'selected' : ''}>${esc(t)}</option>`)
+    .join('')}</select></label>`;
 }
 
 function alertHint(msg: string) {
@@ -290,24 +331,34 @@ function renderChecks() {
     return;
   }
   const r = result.report;
-  chip.className = `chip ${r.overall}`;
-  chip.textContent = STATUS_LABEL[r.overall];
+  const auth = checkAuthorization(authInput(plan, geo), r.facts);
+  // Class, UASFM and standoff results are judged against the COA alone; the
+  // authorization check already weighs them for every path. The rest still count.
+  const covered = new Set(['class', 'uasfm', 'standoff']);
+  const overall = worst([auth.overall, ...r.checks.filter((c) => !covered.has(c.id)).map((c) => c.status)]);
+  chip.className = `chip ${overall}`;
+  chip.textContent = STATUS_LABEL[overall];
+  const pathName = auth.path ? PATH_LABEL[auth.path] : '';
   const headline = {
-    clear: 'No airspace limits found for this area under the COA.',
-    caution: 'Flight can be planned under the COA. Coordinate and brief the items marked Caution.',
-    stop: 'Not covered by the COA as drawn. See items marked Not covered for approvals or other authorization paths.',
+    clear: `Covered under the ${pathName}. Nothing found to coordinate.`,
+    caution: `Plan under the ${pathName}. Work through the items marked Caution.`,
+    stop: auth.checks[0].status === 'stop' ? auth.checks[0].summary : 'Not ready to fly. See the items marked Not covered.',
     unknown: 'Some checks could not run. Check those items by hand before flying.',
-  }[r.overall];
-  const cards = r.checks.map((c, i) => card(c, i)).join('');
+  }[overall];
+  const authCards = auth.checks.map((c, i) => card(c, i, 'a')).join('');
+  const cards = r.checks.map((c, i) => card(c, i, 'r')).join('');
   $('#tab-checks').innerHTML = `
-    <div class="banner ${r.overall}">${esc(headline)}</div>
-    <p class="hint">Checked ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} on the buffered area, at ${plan.altitudeFt} ft AGL.
-      Authorization: COA ${AUTHORIZATIONS.COA.number}${', CoW ' + AUTHORIZATIONS.CoW.number}.</p>
+    <div class="banner ${overall}">${esc(headline)}</div>
+    <p class="hint">Checked ${new Date(result.ranAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} on the buffered area, at ${plan.altitudeFt} ft AGL.
+      Change the mission and crew on the Area tab; this page updates without re-running the airspace check.</p>
+    <h2>Authorization</h2>
+    ${authCards}
+    <h2>Airspace and hazards</h2>
     ${cards}
     <p class="disclaimer">This tool advises. The RPIC keeps final authority for the flight and must confirm airspace, TFRs and NOTAMs from official FAA sources before launch (POL III.2.a).</p>
   `;
   bindWhy($('#tab-checks'));
-  document.querySelectorAll<HTMLLIElement>('.findings li').forEach((li) =>
+  document.querySelectorAll<HTMLLIElement>('.findings li[data-g="r"]').forEach((li) =>
     li.addEventListener('click', () => {
       const c = r.checks[Number(li.dataset.c)];
       const f = c.findings[Number(li.dataset.f)];
@@ -316,11 +367,11 @@ function renderChecks() {
   );
 }
 
-function card(c: CheckResult, i: number): string {
+function card(c: CheckResult, i: number, group: 'a' | 'r'): string {
   const open = c.status === 'stop' || c.status === 'caution' || c.status === 'unknown';
   const findings = c.findings
     .map(
-      (f, j) => `<li class="${f.status}" data-c="${i}" data-f="${j}">
+      (f, j) => `<li class="${f.status}" data-g="${group}" data-c="${i}" data-f="${j}">
         ${esc(f.text)}
         ${f.detail ? `<div class="detail">${esc(f.detail)}</div>` : ''}
         ${f.link ? `<div><a href="${esc(f.link.href)}" target="_blank" rel="noopener">${esc(f.link.label)}</a></div>` : ''}
@@ -350,7 +401,7 @@ function bindWhy(root: HTMLElement) {
 }
 
 function showRules(ids: string[]) {
-  const docName = { COA: `COA ${AUTHORIZATIONS.COA.number}`, CoW: `CoW ${AUTHORIZATIONS.CoW.number}`, POL: 'FFS UAS Policy', OG: "FFS Operator's Guide", CFR: '14 CFR', SORA: 'SORA method' };
+  const docName = { COA: `COA ${AUTHORIZATIONS.COA.number}`, CoW: `CoW ${AUTHORIZATIONS.CoW.number}`, POL: 'FFS UAS Policy', OG: "FFS Operator's Guide", CFR: '14 CFR', SORA: 'SORA method', FFS: 'FFS rule' };
   $('#rule-body').innerHTML = ids
     .map((id) => PROVISIONS[id])
     .filter(Boolean)

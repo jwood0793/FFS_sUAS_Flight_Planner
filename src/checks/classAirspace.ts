@@ -2,17 +2,30 @@ import type { Feature } from 'geojson';
 import type { CheckContext, CheckResult, Finding } from './types';
 import { floorCeiling, hitLevel, levelText, props, str } from './util';
 
+/**
+ * Controlled airspace that reaches the planned altitude. Feeds the
+ * authorization check: 'B', 'C', 'D', 'E-surface', or 'E' (a Class E floor at
+ * or below the planned altitude that is not a surface area).
+ */
+export interface ClassFacts {
+  /** Classes reached inside the drawn area. Empty means Class G. */
+  flight: string[];
+  /** Classes reached only by the buffer. */
+  buffer: string[];
+}
+
 /** A2: airspace class at the area; anything other than Class G is flagged. */
-export function checkClassAirspace(ctx: CheckContext, features: Feature[] | null): CheckResult {
+export function checkClassAirspace(ctx: CheckContext, features: Feature[] | null): CheckResult & { facts: ClassFacts | null } {
   const base = {
     id: 'class',
     title: 'Airspace class',
     rules: ['COA-cover', 'COA-B4', 'CoW-ops', 'CoW-10b', 'CoW-11', 'CoW-30'],
   };
   if (!features) {
-    return { ...base, status: 'unknown', summary: 'Could not load class airspace. Check a sectional or the UASFM before flying.', findings: [] };
+    return { ...base, facts: null, status: 'unknown', summary: 'Could not load class airspace. Check a sectional or the UASFM before flying.', findings: [] };
   }
   const findings: Finding[] = [];
+  const facts: ClassFacts = { flight: [], buffer: [] };
   let reachedFlight = false;
   let reachedBuffer = false;
   const above: string[] = [];
@@ -30,6 +43,9 @@ export function checkClassAirspace(ctx: CheckContext, features: Feature[] | null
     const reaches = floor.agl <= ctx.altitudeFt && ceiling.agl >= 0;
     const range = `${floor.label} to ${ceiling.label}`;
     if (reaches) {
+      const key = isSurfaceE ? 'E-surface' : cls.charAt(0) || '?';
+      const into = lvl === 'flight' ? facts.flight : facts.buffer;
+      if (!into.includes(key)) into.push(key);
       if (lvl === 'flight') reachedFlight = true;
       else reachedBuffer = true;
       findings.push({
@@ -59,6 +75,7 @@ export function checkClassAirspace(ctx: CheckContext, features: Feature[] | null
       : `Class G from the surface to at least ${ctx.altitudeFt} ft AGL.`;
   return {
     ...base,
+    facts,
     status,
     summary,
     findings,
@@ -69,14 +86,18 @@ export function checkClassAirspace(ctx: CheckContext, features: Feature[] | null
 }
 
 /** A3: UAS Facility Map grid ceilings in B, C, D and E-surface areas. */
-export function checkUasfm(ctx: CheckContext, features: Feature[] | null, classStatus: CheckResult['status']): CheckResult {
+export function checkUasfm(
+  ctx: CheckContext,
+  features: Feature[] | null,
+  classStatus: CheckResult['status'],
+): CheckResult & { minCeilingFt: number | null | undefined } {
   const base = { id: 'uasfm', title: 'UAS Facility Map ceilings', rules: ['CoW-10b', 'CoW-11', 'CoW-23', 'CoW-30'] };
   if (!features) {
-    return { ...base, status: 'unknown', summary: 'Could not load the UAS Facility Map. Review it at udds-faa.opendata.arcgis.com before flying (CoW 23).', findings: [] };
+    return { ...base, minCeilingFt: undefined, status: 'unknown', summary: 'Could not load the UAS Facility Map. Review it at udds-faa.opendata.arcgis.com before flying (CoW 23).', findings: [] };
   }
   const cells = features.filter((f) => hitLevel(f, ctx) !== null);
   if (cells.length === 0) {
-    return { ...base, status: 'clear', summary: 'No UASFM grid cells here (outside B, C, D and E-surface areas).', findings: [] };
+    return { ...base, minCeilingFt: null, status: 'clear', summary: 'No UASFM grid cells here (outside B, C, D and E-surface areas).', findings: [] };
   }
   const ceilings = cells.map((f) => Number(props(f).CEILING)).filter(Number.isFinite);
   const low = Math.min(...ceilings);
@@ -104,6 +125,7 @@ export function checkUasfm(ctx: CheckContext, features: Feature[] | null, classS
   }
   return {
     ...base,
+    minCeilingFt: ceilings.length ? low : undefined,
     status,
     summary: `${cells.length} grid cell${cells.length === 1 ? '' : 's'}, ceilings ${low === high ? `${low}` : `${low} to ${high}`} ft AGL${apt ? ` (${apt})` : ''}.`,
     findings,

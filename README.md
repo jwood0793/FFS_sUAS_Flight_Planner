@@ -27,8 +27,8 @@ The MVP has four sections, built in this order:
 | | Section | What it covers | Status |
 |---|---|---|---|
 | A | **Airspace and hazards** | Draw the flight area (circle, polygon or route corridor) with a SORA-style buffer and KML export; airspace class, UAS Facility Map ceilings, MTRs drawn at their published widths, special use airspace, TFRs including wildfire TFRs, COA airport and heliport standoff rings, nearby airports and strips, obstacles within 1 SM | Built; awaiting field test with live FAA data |
-| B | **Authorization check** | From area, altitude, VLOS or BVLOS, day or night and mission type: Part 107, COA, CoW, COA + CoW, or SGI / ATO COA needed. Crew and trainee rules, NOTAM requirement and 24 to 72 hour filing window | Next |
-| C | **Weather** | METAR/TAF and point forecast, wind and gusts at altitude, density altitude, visibility and cloud minimums, sunrise, sunset and twilight with night rules, smoke | Planned |
+| B | **Authorization check** | From area, altitude, VLOS or BVLOS, day or night and mission type: Part 107, COA, CoW, COA + CoW, or SGI / ATO COA needed. Crew and trainee rules, NOTAM requirement and 24 to 72 hour filing window, authorization expiry warnings | Built; awaiting review |
+| C | **Weather** | METAR/TAF and point forecast, wind and gusts at altitude, density altitude, visibility and cloud minimums, sunrise, sunset and twilight with night rules, smoke | Next |
 | D | **Pre-flight brief and risk assessment** | Guided brief (Big 3, mission, communications, safety), CoW 1-mile hazard checklist, 12-hazard risk assessment with residual risk and approval level | Planned |
 
 Later phases, after the MVP: NOTAM helper, chain-of-command notifications, aerial ignition sphere calculator, battery planner, lost-link and emergency plan, crew currency and aircraft records (fed from Nova once FFS moves logging there in January 2027), and post-flight logging. The app supports Nova; it does not replace it.
@@ -38,6 +38,8 @@ The full scope and requirements are in the project's scope document (v0.8).
 ## Current status
 
 - **On `main`:** the app skeleton and the airspace and hazards module (section A), merged from [PR #1](https://github.com/jwood0793/FFS_sUAS_Flight_Planner/pull/1). It has 22 unit tests and was tested in a browser at phone and laptop sizes with sample data. Deployed to GitHub Pages ([PR #3](https://github.com/jwood0793/FFS_sUAS_Flight_Planner/pull/3)). The first field test on a phone (Dec 2026) found that tfr.faa.gov refuses requests from other websites and that the FAA's ArcGIS MTR layer has no VR routes. Both now come from the data job described below.
+
+- **Authorization check (section B):** `src/checks/authorization.ts` takes the mission and crew entered on the Area tab (mission type, VLOS/ELOS/BVLOS, day/twilight/night, closeness to a structure, pilot or trainee, VO, planned start, NOTAM number) plus the airspace results, and reports which path covers the flight: the COA, the CoW, COA + CoW, or Part 107, or that an ATO COA or SGI is needed. With "Pick for me" it recommends COA, then CoW, then Part 107. It applies the FFS NOTAM rule (required for every COA or CoW flight, optional under Part 107) with the COA C.1 filing window and the C.4 first-responder exception.
 
 ## Data sources
 

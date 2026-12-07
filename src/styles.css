@@ -84,16 +84,16 @@ p.hint { color: var(--muted); margin: 6px 0 10px; font-size: 15px; }
 .btn.primary { background: var(--brand-2); border-color: var(--brand-2); color: #fff; }
 .btn.wide { width: 100%; }
 .btn:disabled { opacity: 0.5; }
-button:focus-visible, input:focus-visible, a:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 
 label.field { display: flex; flex-direction: column; gap: 4px; font-size: 14px; color: var(--muted); flex: 1 1 140px; }
-label.field input {
+label.field input, label.field select {
   min-height: 46px; font-size: 17px; padding: 8px 10px; border-radius: 8px;
   border: 1px solid var(--line); background: var(--bg); color: var(--text);
 }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .grid2 label.field { min-width: 0; }
-label.field input { width: 100%; min-width: 0; }
+label.field input, label.field select { width: 100%; min-width: 0; }
 
 .card { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin: 10px 0; background: var(--panel); }
 .card summary { list-style: none; cursor: pointer; }
