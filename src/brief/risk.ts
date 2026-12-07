@@ -2,6 +2,8 @@ import * as turf from '@turf/turf';
 import type { AirspaceReport } from '../checks';
 import type { CheckResult, Status } from '../checks/types';
 import type { WeatherReport } from '../checks/weather';
+import type { CrewedReport } from '../checks/crewed';
+import { ROTOR_NM } from '../checks/crewed';
 import type { Light, Los, Mission, NearStructure } from '../checks/authorization';
 import type { Area, LonLat } from '../geo/shapes';
 import { pointToAreaM } from '../checks/util';
@@ -67,9 +69,9 @@ export const HAZARDS: HazardDef[] = [
   {
     n: 1, id: 'crewed', group: 'air',
     title: 'Crewed aircraft conflict: airports, heliports, strips, incident aircraft, ag and tour flights',
-    prefill: 'Airports, heliports and strips found by the airspace check; controlled airspace; mission type',
-    mitigations: ['NOTAM filed', 'Coordinate with Air Ops / IC on the air-to-ground frequency', 'ADS-B In receiver monitored', 'Lower the altitude', 'VO dedicated to traffic watch', 'Contact the airport or heliport operator'],
-    rules: ['CoW-21', 'CoW-22', 'CoW-28', 'CoW-34', 'POL-V1f'],
+    prefill: 'Airports, heliports and strips found by the airspace check; controlled airspace; mission type; crewed aircraft on scene and Helo pins',
+    mitigations: ['NOTAM filed', 'Coordinate with Air Ops / IC on the air-to-ground frequency', 'Clearance from aerial supervision before launch (FTA)', 'Separation plan agreed: area, altitude or time', 'UAS lands or holds when crewed aircraft come in', 'ADS-B In receiver monitored', 'Lower the altitude', 'VO dedicated to traffic watch', 'Contact the airport or heliport operator'],
+    rules: ['CoW-21', 'CoW-22', 'CoW-28', 'CoW-34', 'POL-V1f', 'PMS515-FTA'],
   },
   {
     n: 2, id: 'mtr-sua-tfr', group: 'air',
@@ -173,6 +175,8 @@ export interface RiskInput {
   deconflictNm: number;
   report: AirspaceReport | null;
   weather: WeatherReport | null;
+  /** Crewed aircraft coordination check; null if not run. */
+  crewed?: CrewedReport | null;
 }
 
 export interface Suggestion {
@@ -243,6 +247,19 @@ export function suggest(id: string, i: RiskInput): Suggestion {
       if (i.mission === 'emergency' || i.mission === 'ignition') {
         if (lik < 3) lik = 3;
         reasons.push(i.mission === 'ignition' ? 'Burns may draw other aircraft (recon, media)' : 'Incident aircraft likely on an emergency');
+      }
+      const cr = i.crewed;
+      if (cr?.present) {
+        if (lik < 4) lik = 4;
+        reasons.push('Crewed aircraft reported working the area');
+      }
+      const heloClose = cr?.helo.filter((h) => h.toFlightM < nmToM(ROTOR_NM)) ?? [];
+      if (heloClose.length) {
+        lik = 5;
+        reasons.push(`Helicopter work within ${ROTOR_NM} NM (${heloClose.map((h) => h.pin.name).join(', ')})`);
+      }
+      if (cr && cr.findings.some((f) => /^Crewed aircraft on scene not set/.test(f.text))) {
+        reasons.push('Crewed aircraft on scene not set on the Area tab');
       }
       reasons.push('Ag, tour and helicopter traffic is not in FAA data; ask locally');
       return { severity: 4, likelihood: lik, reasons };

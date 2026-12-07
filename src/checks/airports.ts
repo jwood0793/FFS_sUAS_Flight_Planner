@@ -152,7 +152,7 @@ export function checkStandoff(ctx: CheckContext, airports: Airport[] | null): Ch
 export function checkDeconfliction(ctx: CheckContext, airports: Airport[] | null): CheckResult {
   const base = {
     id: 'deconfliction',
-    title: 'Crewed aircraft nearby',
+    title: 'Airports, heliports and strips nearby',
     rules: ['POL-V1f', 'CoW-21', 'CoW-22', 'CoW-28', 'OG-7'],
   };
   if (!airports) {
@@ -188,12 +188,6 @@ export function checkDeconfliction(ctx: CheckContext, airports: Airport[] | null
       shape: x.a.point,
     });
   }
-  findings.push({
-    status: 'caution',
-    text: 'Coordinate with Air Ops or the IC on the incident air-to-ground frequency, and give way to all crewed aircraft.',
-    detail:
-      'On an emergency, fly alongside crewed fixed-wing aircraft only with an enforced TFR or IC deconfliction; keep 2 NM from rotor-wing aircraft. Outside active emergencies, do not fly alongside crewed aircraft (POL V.1.f to V.1.j). Ag, tour and other low-level flights are not in this data; ask locally.',
-  });
   return {
     ...base,
     status: oneMile.length ? 'caution' : within.length ? 'caution' : 'clear',
@@ -201,6 +195,6 @@ export function checkDeconfliction(ctx: CheckContext, airports: Airport[] | null
       ? `${within.length} airport${within.length === 1 ? '' : 's'}, heliport${within.length === 1 ? '' : 's'} or strip${within.length === 1 ? '' : 's'} within ${ctx.deconflictNm} NM${oneMile.length ? `, ${oneMile.length} within 1 SM` : ''}.`
       : `No airports, heliports or strips within ${ctx.deconflictNm} NM.`,
     findings,
-    dataNote: 'Hospital and private heliports appear only if they are in the FAA airport database.',
+    dataNote: 'Hospital and private heliports appear only if they are in the FAA airport database. Ag strips, tour routes and incident aircraft are not in this data; see Crewed aircraft coordination.',
   };
 }

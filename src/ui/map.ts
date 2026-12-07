@@ -5,7 +5,7 @@ import type { FlightShape, LonLat } from '../geo/shapes';
 import type { Geometry } from '../plan';
 import type { AirspaceReport } from '../checks';
 
-export type DrawMode = 'none' | 'circle' | 'polygon' | 'corridor' | 'lrz';
+export type DrawMode = 'none' | 'circle' | 'polygon' | 'corridor' | 'lrz' | 'helo';
 
 const ll = (c: LonLat): L.LatLngExpression => [c[1], c[0]];
 
@@ -74,7 +74,7 @@ export class MapView {
     this.draftLayer.clearLayers();
   }
 
-  drawPlan(shape: FlightShape | null, geo: Geometry | null, lrz: { name: string; at: LonLat }[], fit = false) {
+  drawPlan(shape: FlightShape | null, geo: Geometry | null, lrz: { name: string; at: LonLat }[], fit = false, helo: { name: string; at: LonLat }[] = []) {
     this.planLayer.clearLayers();
     if (geo) {
       L.geoJSON(geo.buffered as never, { style: STYLE.buffer, interactive: false }).addTo(this.planLayer);
@@ -90,6 +90,13 @@ export class MapView {
     for (const p of lrz) {
       L.circleMarker(ll(p.at), { radius: 9, color: '#065f46', weight: 3, fillColor: '#34d399', fillOpacity: 1 })
         .bindTooltip(p.name, { permanent: true, direction: 'top', className: 'lbl', offset: [0, -8] })
+        .addTo(this.planLayer);
+    }
+    for (const h of helo) {
+      // POL V.1.i: 2 NM between the UAS and helicopters.
+      L.circle(ll(h.at), { radius: 2 * 1852, color: '#7c3aed', weight: 1.5, dashArray: '3 5', fill: false, interactive: false }).addTo(this.planLayer);
+      L.circleMarker(ll(h.at), { radius: 8, color: '#5b21b6', weight: 3, fillColor: '#c4b5fd', fillOpacity: 1 })
+        .bindTooltip(h.name, { permanent: true, direction: 'top', className: 'lbl', offset: [0, -8] })
         .addTo(this.planLayer);
     }
   }

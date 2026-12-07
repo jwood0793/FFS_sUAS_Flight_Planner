@@ -11,6 +11,9 @@ import type { Los, Light, Mission, NearStructure, PathChoice, AuthInput } from '
 import { DEFAULT_AIRCRAFT, type AircraftLimits } from './weather/aircraft';
 import { windowLight } from './weather/sun';
 import { DEFAULT_BRIEF, type BriefState } from './brief/brief';
+import { DEFAULT_CREWED, checkCrewed, type CrewedState, type CrewedReport } from './checks/crewed';
+import type { PathId } from './checks/authorization';
+import type { Status } from './checks/types';
 
 export interface Plan {
   name: string;
@@ -39,6 +42,8 @@ export interface Plan {
   authChoice: PathChoice;
   /** Pre-flight brief and risk assessment (scope section D). */
   brief: BriefState;
+  /** Crewed aircraft on scene and how the UAS is deconflicted from them. */
+  crewed: CrewedState;
 }
 
 export const DEFAULT_PLAN: Plan = {
@@ -63,7 +68,13 @@ export const DEFAULT_PLAN: Plan = {
   notamNumber: '',
   authChoice: 'auto',
   brief: structuredClone(DEFAULT_BRIEF),
+  crewed: structuredClone(DEFAULT_CREWED),
 };
+
+/** Crewed aircraft coordination check for the plan, once the airspace check has run. */
+export function crewedReport(plan: Plan, geo: Geometry, path: PathId | null, tfrOverArea: Status): CrewedReport {
+  return checkCrewed({ state: plan.crewed, mission: plan.mission, path, tfrOverArea, flight: geo.flight, buffered: geo.buffered, center: geo.center });
+}
 
 /** Planned start (or now, if not set) and end of the flight window. */
 export function planWindow(plan: Plan, now = new Date()): { start: Date; end: Date; startSet: boolean } {

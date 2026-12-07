@@ -1,6 +1,6 @@
 import { esc } from './dom';
 import type { Plan, Geometry, RunResult } from '../plan';
-import { effectiveLight } from '../plan';
+import { effectiveLight, crewedReport } from '../plan';
 import { PATH_LABEL, type AuthReport } from '../checks/authorization';
 import type { WeatherReport } from '../checks/weather';
 import {
@@ -17,6 +17,7 @@ export interface BriefModel {
 
 export function briefModel(plan: Plan, geo: Geometry, result: RunResult, auth: AuthReport, weather: WeatherReport | null): BriefModel {
   const light = effectiveLight(plan, geo);
+  const crewed = crewedReport(plan, geo, auth.path, result.report.facts.tfr);
   const risk: RiskAssessment = assess(
     {
       altitudeFt: plan.altitudeFt,
@@ -33,6 +34,7 @@ export function briefModel(plan: Plan, geo: Geometry, result: RunResult, auth: A
       deconflictNm: plan.deconflictNm,
       report: result.report,
       weather,
+      crewed,
     },
     plan.brief.risk,
     plan.brief.approver,
@@ -52,7 +54,9 @@ export function briefModel(plan: Plan, geo: Geometry, result: RunResult, auth: A
     weather,
     risk,
     ranAt: result.ranAt,
-    shapeKey: JSON.stringify([plan.shape, plan.lrz.map((l) => l.at)]),
+    shapeKey: JSON.stringify([plan.shape, plan.lrz.map((l) => l.at), plan.crewed.helo.map((h) => h.at)]),
+    crewed,
+    onScene: plan.crewed.onScene,
   };
   const sections = buildBrief(plan.brief, ctx);
   return { ctx, sections, ready: readiness(plan.brief, sections, ctx) };
