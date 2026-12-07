@@ -7,15 +7,33 @@ import {
   GROUND_LABEL, GROUP_LABEL, LEVEL_LABEL, SEVERITY_LABEL, LIKELIHOOD_LABEL, assess, riskLevel,
   type GroundType, type Group, type Level, type Likelihood, type RiskAssessment, type ScoredHazard, type Severity,
 } from '../brief/risk';
+import { fmtPop, popBand, type PopStats, type PopulationReport } from '../checks/population';
 import { buildBrief, briefSignature, clearSection, clearHazards, clearRisk, hazardEntry, readiness, DEFAULT_BRIEF, type BriefContext, type BriefItem, type BriefSection, type BriefState, type Readiness } from '../brief/brief';
 
 export interface BriefModel {
   ctx: BriefContext;
   sections: BriefSection[];
   ready: Readiness;
+  /** Census population under the area; null if the data isn't loaded or doesn't cover the area. */
+  population: PopulationReport | null;
+  /** Why there is no population report, for the hint under the ground picker. */
+  populationNote: string;
+  corridor: boolean;
 }
 
-export function briefModel(plan: Plan, geo: Geometry, result: RunResult, auth: AuthReport, weather: WeatherReport | null): BriefModel {
+export interface PopulationInput {
+  report: PopulationReport | null;
+  note: string;
+}
+
+export function briefModel(
+  plan: Plan,
+  geo: Geometry,
+  result: RunResult,
+  auth: AuthReport,
+  weather: WeatherReport | null,
+  pop: PopulationInput = { report: null, note: 'Census population data not loaded.' },
+): BriefModel {
   const light = effectiveLight(plan, geo);
   const crewed = crewedReport(plan, geo, auth.path, result.report.facts.tfr);
   const risk: RiskAssessment = assess(
@@ -35,6 +53,8 @@ export function briefModel(plan: Plan, geo: Geometry, result: RunResult, auth: A
       report: result.report,
       weather,
       crewed,
+      population: pop.report,
+      corridor: plan.shape?.kind === 'corridor',
     },
     plan.brief.risk,
     plan.brief.approver,
@@ -59,7 +79,7 @@ export function briefModel(plan: Plan, geo: Geometry, result: RunResult, auth: A
     onScene: plan.crewed.onScene,
   };
   const sections = buildBrief(plan.brief, ctx);
-  return { ctx, sections, ready: readiness(plan.brief, sections, ctx) };
+  return { ctx, sections, ready: readiness(plan.brief, sections, ctx), population: pop.report, populationNote: pop.note, corridor: plan.shape?.kind === 'corridor' };
 }
 
 const ITEM_CHIP: Record<BriefItem['status'], [string, string]> = {
@@ -179,7 +199,30 @@ function matrixHtml(): string {
   return `<table class="matrix"><tr><th>Likelihood \\ Severity</th>${([1, 2, 3, 4] as Severity[]).map((s) => `<th>${s} ${SEVERITY_LABEL[s]}</th>`).join('')}</tr>${rows}</table>`;
 }
 
-function riskHtml(b: BriefState, risk: RiskAssessment): string {
+function populationHtml(b: BriefState, m: BriefModel): string {
+  const p = m.population;
+  if (!p || (!p.flight && !p.buffered)) return `<p class="hint">${esc(p ? 'The area is outside the Census population grid (Florida only).' : m.populationNote)}</p>`;
+  const row = (name: string, s: PopStats | null) =>
+    s
+      ? `<tr><td>${esc(name)}</td><td>${fmtPop(s.maxPerKm2)}<br><small>${esc(popBand(s.maxPerKm2).label)}</small></td><td>${fmtPop(s.meanPerKm2)}</td><td>${fmtPop(s.people)}</td></tr>`
+      : '';
+  const sug = p.suggested;
+  const same = sug === b.ground;
+  return `<div class="pop">
+    <table class="data"><tr><th>Census ${esc(p.vintage)} residents</th><th>Highest per km²</th><th>Average per km²</th><th>Residents</th></tr>
+      ${row(m.corridor ? 'Route corridor' : 'Flight area', p.flight)}${row('With the buffer', p.buffered)}</table>
+    ${
+      sug
+        ? `<p class="hint">The highest density in the buffered area points to "${esc(GROUND_LABEL[sug])}".${same ? ' That matches your pick.' : ''}
+          Census counts where people live, not roads, work sites, campers or events, so check the area yourself. ${p.from === 'saved copy' ? 'Using the copy saved on this device.' : ''}
+          <button class="why" data-rules="SORA-population">Why?</button></p>
+          ${same ? '' : `<div class="row"><button class="btn small" id="ground-use" data-ground="${sug}">Use "${esc(GROUND_LABEL[sug])}"</button></div>`}`
+        : ''
+    }
+  </div>`;
+}
+
+function riskHtml(b: BriefState, risk: RiskAssessment, m: BriefModel): string {
   const chip = (l: Level | null) => (l ? `<span class="chip ${LEVEL_CHIP[l]}">${LEVEL_LABEL[l]}</span>` : '<span class="chip unknown">Not scored</span>');
   const g = (k: Group) => `<div class="grp"><div class="sub">${GROUP_LABEL[k]}</div>${chip(risk.groups[k])}</div>`;
   const left = risk.hazards.filter((h) => !h.scored).length;
@@ -189,6 +232,7 @@ function riskHtml(b: BriefState, risk: RiskAssessment): string {
       <select data-text="ground">${[['', 'Pick one'] as [string, string], ...(Object.entries(GROUND_LABEL) as [GroundType, string][])]
         .map(([k, t]) => `<option value="${k}" ${k === b.ground ? 'selected' : ''}>${esc(t)}</option>`)
         .join('')}</select></label>
+    ${populationHtml(b, m)}
     <div class="groups">${g('air')}${g('ground')}${g('ops')}
       <div class="grp"><div class="sub">Overall</div>${chip(risk.overall)}</div></div>
     ${
@@ -262,7 +306,7 @@ export function renderBriefTab(root: HTMLElement, d: BriefDeps) {
     <h2>Pre-flight brief <button class="why" data-rules="OG-1">Why?</button></h2>
     ${firstSections.map((s) => sectionHtml(b, s)).join('')}
     ${land ? sectionHtml(b, land) : ''}
-    ${riskHtml(b, ctx.risk)}
+    ${riskHtml(b, ctx.risk, d.model)}
     ${acksHtml(b, ready)}
     <h2>Share and record</h2>
     <div class="row">
@@ -298,6 +342,10 @@ function bind(root: HTMLElement, d: BriefDeps) {
       commit();
     }),
   );
+  root.querySelector<HTMLButtonElement>('#ground-use')?.addEventListener('click', (ev) => {
+    b.ground = (ev.currentTarget as HTMLButtonElement).dataset.ground as GroundType;
+    commit();
+  });
   root.querySelectorAll<HTMLElement>('[data-hz]').forEach((body) => {
     const e = hazardEntry(b, body.dataset.hz!);
     body.querySelectorAll<HTMLSelectElement>('[data-score]').forEach((el) =>

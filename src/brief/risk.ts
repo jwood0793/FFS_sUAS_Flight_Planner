@@ -1,3 +1,4 @@
+import { populationLine, type PopulationReport } from '../checks/population';
 import * as turf from '@turf/turf';
 import type { AirspaceReport } from '../checks';
 import type { CheckResult, Status } from '../checks/types';
@@ -104,7 +105,7 @@ export const HAZARDS: HazardDef[] = [
   {
     n: 6, id: 'people', group: 'ground',
     title: 'People, vehicles or structures under the flight path',
-    prefill: 'What is under the area (pilot input); closeness to structures; mission type',
+    prefill: 'What is under the area (pilot input, checked against Census 2020 population); closeness to structures; line of sight',
     mitigations: ['Route around people and roads', 'Standoff from people, vehicles and structures', 'Aircraft approved for flight over people (Part 107 subpart D) or parachute', 'Road or trail closure / spotter', '500 ft from structures for ignition'],
     rules: ['CoW-19', 'CoW-28b2', 'POL-VI1i'],
   },
@@ -177,7 +178,14 @@ export interface RiskInput {
   weather: WeatherReport | null;
   /** Crewed aircraft coordination check; null if not run. */
   crewed?: CrewedReport | null;
+  /** Census population under the area and buffer; null if the data isn't loaded. */
+  population?: PopulationReport | null;
+  /** The flight area is a route corridor (for wording only). */
+  corridor?: boolean;
 }
+
+/** Likelihood each ground type points to (hazard 6). */
+export const GROUND_LIK: Record<Exclude<GroundType, ''>, Likelihood> = { remote: 1, sparse: 2, populated: 4 };
 
 export interface Suggestion {
   severity: Severity;
@@ -306,14 +314,33 @@ export function suggest(id: string, i: RiskInput): Suggestion {
       const reasons: string[] = [];
       let lik: Likelihood;
       let needsInput: string | undefined;
+      const pop = i.population;
+      const census = pop?.suggested ?? null;
       switch (i.ground) {
         case 'remote': lik = 1; reasons.push('Pilot says no people or roads under the area'); break;
         case 'sparse': lik = 2; reasons.push('Pilot says a few people or roads under the area'); break;
         case 'populated': lik = 4; reasons.push('Pilot says people, busy roads or buildings under the area'); break;
         default:
-          lik = 3;
-          needsInput = 'Say what is under the area (Ground under the area, above).';
-          reasons.push('Ground under the area not set; scored as Occasional');
+          if (census) {
+            lik = GROUND_LIK[census];
+            needsInput = 'Confirm what is under the area (Ground under the area, above). Census data counts residents only.';
+            reasons.push(`Ground under the area not set; Census data points to "${GROUND_LABEL[census]}"`);
+          } else {
+            lik = 3;
+            needsInput = 'Say what is under the area (Ground under the area, above).';
+            reasons.push('Ground under the area not set; scored as Occasional');
+          }
+      }
+      if (pop && (pop.flight || pop.buffered)) {
+        reasons.push(populationLine(pop, i.corridor));
+        if (i.ground && census && GROUND_LIK[census] > lik) {
+          lik = GROUND_LIK[census];
+          reasons.push(`Census data points higher than the pilot's pick ("${GROUND_LABEL[census]}"); check for homes in or near the buffer`);
+        }
+      } else if (pop) {
+        reasons.push('Area is outside the Census population grid (Florida only)');
+      } else {
+        reasons.push('Census population data not loaded on this device');
       }
       if (i.nearStructure === 'within50' && lik < 3) {
         lik = 3;
