@@ -84,6 +84,7 @@ p.hint { color: var(--muted); margin: 6px 0 10px; font-size: 15px; }
 .btn.primary { background: var(--brand-2); border-color: var(--brand-2); color: #fff; }
 .btn.wide { width: 100%; }
 .btn:disabled { opacity: 0.5; }
+.btn.small { min-height: 32px; padding: 4px 10px; font-size: 14px; margin-left: 8px; vertical-align: middle; }
 button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 
 label.field { display: flex; flex-direction: column; gap: 4px; font-size: 14px; color: var(--muted); flex: 1 1 140px; }

@@ -3,8 +3,9 @@
 //
 //   node scripts/fetch-data.mjs <outDir>
 //
-// Writes <outDir>/tfr.json (FAA TFR areas) and <outDir>/mtr.json (military
-// training routes from the FAA NASR 28-day file). Runs in the GitHub Pages
+// Writes <outDir>/tfr.json (FAA TFR areas), <outDir>/mtr.json (military
+// training routes from the FAA NASR 28-day file) and <outDir>/wx.json (METARs
+// and TAFs from aviationweather.gov, which also blocks browser requests). Runs in the GitHub Pages
 // workflow on every deploy and every 15 minutes. If a source fails, the copy
 // already on the live site (SITE_URL) is kept, so the app sees its real age.
 
@@ -19,6 +20,11 @@ const TFR_WFS_URL =
 const NASR_BASE_URL = 'https://nfdc.faa.gov/webContent/28DaySub/extra/';
 /** Keep MTR legs that reach this box (Florida plus neighbors), to keep the file small. [w, s, e, n] */
 const MTR_COVERAGE = [-91, 23, -76, 34];
+/** METARs and TAFs for Florida and the edges of Georgia and Alabama. AWC bbox order: minLat,minLon,maxLat,maxLon. */
+const AWC_API = 'https://aviationweather.gov/api/data';
+const WX_BBOX = '24,-88,31.8,-79.5';
+const METAR_KEEP = ['icaoId', 'name', 'lat', 'lon', 'elev', 'obsTime', 'reportTime', 'rawOb', 'temp', 'dewp', 'wdir', 'wspd', 'wgst', 'visib', 'altim', 'clouds', 'wxString', 'fltCat'];
+const TAF_KEEP = ['icaoId', 'name', 'lat', 'lon', 'issueTime', 'validTimeFrom', 'validTimeTo', 'rawTAF', 'fcsts'];
 const TFR_KEEP = ['NOTAM_KEY', 'TITLE', 'LEGAL', 'STATE', 'CNS_LOCATION_ID', 'LAST_MODIFICATION_DATETIME'];
 
 const outDir = process.argv[2] ?? 'dist/data';
@@ -140,4 +146,42 @@ async function mtr() {
   }
 }
 
-await Promise.all([tfr(), mtr()]);
+const pick = (o, keys) => Object.fromEntries(keys.filter((k) => o?.[k] !== undefined && o?.[k] !== null).map((k) => [k, o[k]]));
+
+async function wx() {
+  try {
+    // AWC asks clients to identify themselves; no contact details are sent.
+    const opts = { headers: { 'User-Agent': 'ffs-suas-flight-planner data job' } };
+    const [mRes, tRes] = await Promise.all([
+      fetchWithRetry(`${AWC_API}/metar?bbox=${WX_BBOX}&format=json&hours=2`, opts),
+      fetchWithRetry(`${AWC_API}/taf?bbox=${WX_BBOX}&format=json`, opts),
+    ]);
+    const metars = await mRes.json();
+    const tafs = await tRes.json();
+    if (!Array.isArray(metars) || !Array.isArray(tafs)) throw new Error('aviationweather.gov returned no list');
+    // Keep only the newest METAR per station.
+    const latest = new Map();
+    for (const m of metars) if (!latest.has(m.icaoId) || m.obsTime > latest.get(m.icaoId).obsTime) latest.set(m.icaoId, m);
+    const out = {
+      fetchedAt: new Date().toISOString(),
+      source: 'aviationweather.gov',
+      metars: [...latest.values()].map((m) => pick(m, METAR_KEEP)),
+      tafs: tafs.map((t) => pick(t, TAF_KEEP)),
+    };
+    if (!out.metars.length) throw new Error('no METARs returned');
+    write('wx.json', out);
+    console.log(`wx.json: ${out.metars.length} METARs, ${out.tafs.length} TAFs`);
+  } catch (e) {
+    const msg = String(e?.message ?? e);
+    const prev = await previous('wx.json');
+    if (prev?.metars) {
+      write('wx.json', { ...prev, error: `Last refresh failed: ${msg}` });
+      console.warn(`wx.json: refresh failed (${msg}); kept copy from ${prev.fetchedAt}`);
+    } else {
+      write('wx.json', { fetchedAt: null, source: 'aviationweather.gov', metars: [], tafs: [], error: msg });
+      console.warn(`wx.json: refresh failed (${msg}); no earlier copy`);
+    }
+  }
+}
+
+await Promise.all([tfr(), mtr(), wx()]);

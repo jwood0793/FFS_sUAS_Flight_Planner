@@ -28,7 +28,7 @@ The MVP has four sections, built in this order:
 |---|---|---|---|
 | A | **Airspace and hazards** | Draw the flight area (circle, polygon or route corridor) with a SORA-style buffer and KML export; airspace class, UAS Facility Map ceilings, MTRs drawn at their published widths, special use airspace, TFRs including wildfire TFRs, COA airport and heliport standoff rings, nearby airports and strips, obstacles within 1 SM | Built; awaiting field test with live FAA data |
 | B | **Authorization check** | From area, altitude, VLOS or BVLOS, day or night and mission type: Part 107, COA, CoW, COA + CoW, or SGI / ATO COA needed. Crew and trainee rules, NOTAM requirement and 24 to 72 hour filing window, authorization expiry warnings | Built; awaiting review |
-| C | **Weather** | METAR/TAF and point forecast, wind and gusts at altitude, density altitude, visibility and cloud minimums, sunrise, sunset and twilight with night rules, smoke | Next |
+| C | **Weather** | METAR/TAF and point forecast, wind and gusts at altitude, density altitude, visibility and cloud minimums, sunrise, sunset and twilight with night rules, smoke | Built; awaiting review |
 | D | **Pre-flight brief and risk assessment** | Guided brief (Big 3, mission, communications, safety), CoW 1-mile hazard checklist, 12-hazard risk assessment with residual risk and approval level | Planned |
 
 Later phases, after the MVP: NOTAM helper, chain-of-command notifications, aerial ignition sphere calculator, battery planner, lost-link and emergency plan, crew currency and aircraft records (fed from Nova once FFS moves logging there in January 2027), and post-flight logging. The app supports Nova; it does not replace it.
@@ -41,6 +41,8 @@ The full scope and requirements are in the project's scope document (v0.8).
 
 - **Authorization check (section B):** `src/checks/authorization.ts` takes the mission and crew entered on the Area tab (mission type, VLOS/ELOS/BVLOS, day/twilight/night, closeness to a structure, pilot or trainee, VO, planned start, NOTAM number) plus the airspace results, and reports which path covers the flight: the COA, the CoW, COA + CoW, or Part 107, or that an ATO COA or SGI is needed. With "Pick for me" it recommends COA, then CoW, then Part 107. It applies the FFS NOTAM rule (required for every COA or CoW flight, optional under Part 107) with the COA C.1 filing window and the C.4 first-responder exception. Where the documents leave room for more than one reading, the reading used is listed in [docs/authorization-interpretations.md](docs/authorization-interpretations.md) for UAS program review.
 
+- **Weather check (section C):** `src/checks/weather.ts` runs with the airspace check and judges the planned window (planned start, or now, plus a duration) against the COA and CoW minimums and the aircraft's limits: surface wind and gusts, wind at the planned altitude, visibility and cloud clearance (3 SM, 500 ft below clouds), rain, thunderstorms and NWS advisories, smoke and haze, temperature and density altitude, and sunrise, sunset, civil twilight and sunset + 30 with the night rules. Sun times are computed on the device, and Light set to "From planned time" feeds the authorization check. Aircraft limits come from an editable profile on the Area tab, prefilled from manufacturer specs (FFS has not set fleet limits yet). Thresholds and readings are listed in [docs/weather-interpretations.md](docs/weather-interpretations.md).
+
 ## Data sources
 
 All aviation data comes from free FAA public sources:
@@ -52,15 +54,21 @@ All aviation data comes from free FAA public sources:
 | UAS Facility Map ceilings | FAA UAS Data Delivery System (udds-faa.opendata.arcgis.com), named in CoW 23 |
 | TFRs | FAA TFR site's GeoServer (tfr.faa.gov), published by the data job about every 15 minutes |
 | Ground elevation | USGS Elevation Point Query Service |
+| Point forecast (wind, gusts, visibility, ceiling, weather, NWS hazards) | NWS api.weather.gov, loaded live by the app |
+| Winds at 10/80/120/180 m, temperature, dew point, surface pressure | Open-Meteo (free for non-commercial use, CC BY 4.0), loaded live by the app |
+| Near-surface smoke forecast | NOAA NWS NDGD smoke guidance (mapservices.weather.noaa.gov), loaded live by the app |
+| METARs and TAFs | aviationweather.gov, published by the data job |
+| Sunrise, sunset, civil twilight | Computed on the device |
 | SUA scheduling agencies, MTR cross-check | DoD AP/1B; FAA JO 7400.10 (linked from findings) |
 
 The app shows which source and FAA effective dates each check used, and warns when cached data is past its cycle.
 
 ### Data job
 
-`scripts/fetch-data.mjs` runs in the Pages workflow on every deploy and every 15 minutes. It writes two files next to the app:
+`scripts/fetch-data.mjs` runs in the Pages workflow on every deploy and every 15 minutes. It writes three files next to the app:
 
 - `data/tfr.json`: all current TFR areas. The TFR check shows how long ago the list was pulled; it turns to caution after an hour and unknown after three hours, and always points to tfr.faa.gov for the final check.
+- `data/wx.json`: the latest METAR for each station and current TAFs for Florida and the edges of Georgia and Alabama. aviationweather.gov refuses browser requests from other sites, like tfr.faa.gov. The weather check uses the nearest station within 30 NM and shows how old the observation is.
 - `data/mtr.json`: MTR legs for Florida and neighboring states, rebuilt when a new NASR cycle starts. Width text such as "1 NM EITHER SIDE OF CENTERLINE FROM L TO N" is read leg by leg. Where widths overlap the wider one wins, and a leg with no readable width gets the route's widest width (flagged in the finding).
 
 If the FAA is down, the job keeps the copy already on the site, so the app reports its true age. GitHub pauses scheduled workflows in a public repository after 60 days without a commit; re-enable it from the Actions tab if the TFR age warning appears every time. To try the data locally, run `node scripts/fetch-data.mjs public/data` (needs internet access to the FAA sites) before `npm run dev`.

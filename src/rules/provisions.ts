@@ -9,6 +9,7 @@
  *   POL = FFS UAS Policy and Procedures
  *   OG  = FFS UAS Operator's Guide 2026
  *   FFS = FFS UAS program decisions not yet written into the policy (confirmed by James, Dec 2026)
+ *   MFR = aircraft manufacturer limits (FFS has not set fleet limits yet)
  *
  * Text is quoted or closely paraphrased from the documents. If a document is
  * reissued, update this file and the effective dates below.
@@ -16,7 +17,7 @@
 
 export interface Provision {
   id: string;
-  doc: 'COA' | 'CoW' | 'POL' | 'OG' | 'CFR' | 'SORA' | 'FFS';
+  doc: 'COA' | 'CoW' | 'POL' | 'OG' | 'CFR' | 'SORA' | 'FFS' | 'MFR';
   ref: string;
   title: string;
   text: string;
@@ -395,6 +396,63 @@ const list: Provision[] = [
     ref: '14 CFR 107.51(b)',
     title: 'Part 107 altitude',
     text: 'The altitude of the small unmanned aircraft cannot be higher than 400 feet above ground level, unless the small unmanned aircraft is flown within a 400-foot radius of a structure and does not fly higher than 400 feet above the structure\'s immediate uppermost limit.',
+  },
+  // ---- Weather (scope section C) ----
+  {
+    id: 'COA-B5',
+    doc: 'COA',
+    ref: 'Special Provision B.5',
+    title: 'Visibility 3 SM',
+    text: 'Minimum visibility of 3 statute miles from control station.',
+  },
+  {
+    id: 'CoW-17',
+    doc: 'CoW',
+    ref: 'Provision 17',
+    title: 'Flight visibility 3 SM',
+    text: 'The minimum flight visibility, as observed from the location of the control station, must be no less than 3 statute miles. Flight visibility means the average slant distance from the control station at which prominent unlighted objects may be seen and identified by day and prominent lighted objects may be seen and identified by night.',
+  },
+  {
+    id: 'CoW-18',
+    doc: 'CoW',
+    ref: 'Provision 18',
+    title: 'Distance from clouds',
+    text: 'The minimum distance of the sUA from clouds must be no less than: (a) 500 feet below the cloud; and (b) 2,000 feet horizontally from the cloud.',
+  },
+  {
+    id: 'CFR-107.51cd',
+    doc: 'CFR',
+    ref: '14 CFR 107.51(c) and (d)',
+    title: 'Part 107 visibility and cloud clearance',
+    text: 'The minimum flight visibility, as observed from the location of the control station, must be no less than 3 statute miles. The minimum distance of the small unmanned aircraft from clouds must be no less than 500 feet below the cloud and 2,000 feet horizontally from the cloud.',
+  },
+  {
+    id: 'CFR-1.1-night',
+    doc: 'CFR',
+    ref: '14 CFR 1.1',
+    title: 'Definition of night',
+    text: 'Night means the time between the end of evening civil twilight and the beginning of morning civil twilight, as published in the Air Almanac, converted to local time. (The app computes civil twilight as the sun 6 degrees below the horizon.)',
+  },
+  {
+    id: 'POL-V2a3',
+    doc: 'POL',
+    ref: 'Sections V.2.a.iii and V.2.b.iii',
+    title: 'Monitor the weather before and after takeoff',
+    text: 'Before takeoff and after takeoff: monitor forecasted and current weather conditions to ensure the UAS can safely and effectively perform the intended operations.',
+  },
+  {
+    id: 'FFS-PMS250',
+    doc: 'FFS',
+    ref: 'PMS 250 (scope doc C4)',
+    title: 'Sunset + 30 minutes',
+    text: 'The PMS 250 dispatch form, required only when requesting an out-of-district UAS, asks for the time of sunset plus 30 minutes.',
+  },
+  {
+    id: 'MFR-limits',
+    doc: 'MFR',
+    ref: 'Aircraft manual',
+    title: 'Fly within the aircraft\'s limits',
+    text: 'Wind, temperature and density altitude limits come from the aircraft profile picked on the Area tab, which starts from the manufacturer\'s published specs. FFS has not set fleet-wide weather limits yet (open question in the scope doc); use the lower of the manufacturer limit and any FFS limit. The app flags wind at 80% of the limit as a caution and above the limit as a stop.',
   },
 ];
 

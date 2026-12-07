@@ -1,7 +1,10 @@
 import './styles.css';
 import { MapView, type DrawMode } from './ui/map';
 import { $, esc, download, STATUS_LABEL } from './ui/dom';
-import { DEFAULT_PLAN, planGeometry, runChecks, authInput, type Plan, type Geometry, type RunResult } from './plan';
+import { DEFAULT_PLAN, planGeometry, runChecks, authInput, planWindow, type Plan, type Geometry, type RunResult } from './plan';
+import { evaluateWeather, fmtTime, type WeatherReport } from './checks/weather';
+import { loadWeather, type WeatherData } from './data/weather';
+import { AIRCRAFT_PRESETS, preset } from './weather/aircraft';
 import { checkAuthorization, PATH_LABEL } from './checks/authorization';
 import { worst } from './checks/types';
 import { isComplete, type LonLat } from './geo/shapes';
@@ -18,7 +21,10 @@ const STORE_KEY = 'ffs-plan-v1';
 function loadPlan(): Plan {
   try {
     const raw = localStorage.getItem(STORE_KEY);
-    if (raw) return { ...DEFAULT_PLAN, ...JSON.parse(raw) };
+    if (raw) {
+      const saved = JSON.parse(raw);
+      return { ...structuredClone(DEFAULT_PLAN), ...saved, aircraft: { ...DEFAULT_PLAN.aircraft, ...(saved.aircraft ?? {}) } };
+    }
   } catch {
     /* storage unavailable */
   }
@@ -35,6 +41,8 @@ function savePlan() {
 let plan = loadPlan();
 let geo: Geometry | null = null;
 let result: RunResult | null = null;
+let weather: WeatherData | null = null;
+let weatherLoading = false;
 let running: AbortController | null = null;
 let draftKind: 'polygon' | 'corridor' | null = null;
 let draftPts: LonLat[] = [];
@@ -76,6 +84,7 @@ function recompute(fit = false) {
 function invalidateResults() {
   if (result) {
     result = null;
+    weather = null;
     mapView.drawReport(null);
     renderChecks();
   }
@@ -142,16 +151,28 @@ function renderArea() {
       <label class="field">Crewed aircraft search (NM)<input id="decon" type="number" inputmode="decimal" min="1" max="15" step="1" value="${plan.deconflictNm}" /></label>
     </div>
 
+    <h2>Aircraft limits <button class="why" data-rules="MFR-limits">Why?</button></h2>
+    <div class="grid2">
+      ${select('aircraft', 'Aircraft', plan.aircraft.id, [...AIRCRAFT_PRESETS.map((a) => [a.id, a.name] as [string, string]), ...(preset(plan.aircraft.id) ? [] : [[plan.aircraft.id, `${plan.aircraft.name} (edited)`] as [string, string]])])}
+      <label class="field">Max wind or gust (mph)<input id="ac-wind" type="number" inputmode="decimal" min="5" max="80" step="0.1" value="${plan.aircraft.maxWindMph}" /></label>
+      <label class="field">Lowest temperature (°F)<input id="ac-tmin" type="number" inputmode="numeric" min="-40" max="80" step="1" value="${plan.aircraft.minTempF}" /></label>
+      <label class="field">Highest temperature (°F)<input id="ac-tmax" type="number" inputmode="numeric" min="60" max="160" step="1" value="${plan.aircraft.maxTempF}" /></label>
+      <label class="field">Max density altitude (ft)<input id="ac-da" type="number" inputmode="numeric" min="1000" max="40000" step="100" value="${plan.aircraft.maxDensityAltFt}" /></label>
+      ${select('ac-ip', 'Water resistance', plan.aircraft.ipRating ? 'yes' : 'no', [['no', 'None'], ['yes', plan.aircraft.ipRating || 'Rated (e.g. IP55)']])}
+    </div>
+    <p class="hint">${esc(plan.aircraft.source)}</p>
+
     <h2>Mission and crew <button class="why" data-rules="POL-I3a,POL-V1k,POL-V1l,FFS-NOTAM">Why?</button></h2>
     <div class="grid2">
       ${select('mission', 'Mission type', plan.mission, [['routine', 'Routine'], ['emergency', 'Emergency response'], ['training', 'Training'], ['ignition', 'Aerial ignition']])}
       ${select('los', 'Line of sight', plan.los, [['VLOS', 'VLOS'], ['ELOS', 'ELOS (VO keeps sight)'], ['BVLOS', 'BVLOS']])}
-      ${select('light', 'Light', plan.light, [['day', 'Day'], ['twilight', 'Civil twilight'], ['night', 'Night']])}
+      ${select('light', 'Light', plan.light, [['auto', 'From planned time'], ['day', 'Day'], ['twilight', 'Civil twilight'], ['night', 'Night']])}
       ${select('near', 'Close to a structure?', plan.nearStructure, [['none', 'No'], ['within400', 'Within 400 ft of it'], ['within50', 'Within 50 ft of it']])}
       ${select('pilot', 'Pilot', plan.pilot, [['uasp', 'Qualified UASP'], ['trainee', 'UASP trainee']])}
       ${select('vo', 'Visual observer', plan.hasVO ? 'yes' : 'no', [['no', 'None'], ['yes', 'At least one VO']])}
       <label class="field ${plan.pilot === 'trainee' ? '' : 'hidden'}">Supervising UASP<input id="sup" type="text" autocomplete="name" value="${esc(plan.supervisor)}" /></label>
-      <label class="field">Planned start<input id="start" type="datetime-local" value="${esc(plan.flightStart)}" /></label>
+      <label class="field">Planned start (blank = now)<input id="start" type="datetime-local" value="${esc(plan.flightStart)}" /></label>
+      <label class="field">Planned duration (min)<input id="duration" type="number" inputmode="numeric" min="5" max="1440" step="5" value="${plan.durationMin}" /></label>
       ${select('choice', 'Authorization', plan.authChoice, [['auto', 'Pick for me'], ['coa', 'COA'], ['cow', 'CoW'], ['coa+cow', 'COA + CoW'], ['part107', 'Part 107']])}
       <label class="field">NOTAM number, once filed<input id="notam-no" type="text" placeholder="e.g. 12/345" value="${esc(plan.notamNumber)}" /></label>
     </div>
@@ -164,7 +185,7 @@ function renderArea() {
         : ''
     }
     <div class="row" style="margin-top:16px">
-      <button class="btn primary wide" id="run" ${geo ? '' : 'disabled'}>${running ? 'Checking…' : 'Run airspace check'}</button>
+      <button class="btn primary wide" id="run" ${geo ? '' : 'disabled'}>${running ? 'Checking…' : 'Run checks'}</button>
       <button class="btn wide" id="kml" ${geo ? '' : 'disabled'}>Export KML</button>
     </div>
   `;
@@ -234,6 +255,27 @@ function renderArea() {
   onMission('#vo', (v) => (plan.hasVO = v === 'yes'));
   onMission('#sup', (v) => (plan.supervisor = v.trim()));
   onMission('#start', (v) => (plan.flightStart = v));
+  onMission('#duration', (v) => (plan.durationMin = Math.min(1440, Math.max(5, Number(v) || 60))));
+  const onAircraft = (id: string, apply: (v: string) => void) =>
+    $(id).addEventListener('change', (e) => {
+      apply((e.target as HTMLInputElement).value);
+      savePlan();
+      renderChecks();
+      renderArea();
+    });
+  const edited = (patch: Partial<Plan['aircraft']>) => {
+    const base = preset(plan.aircraft.id);
+    plan.aircraft = { ...plan.aircraft, ...patch, id: 'edited', name: base?.name ?? plan.aircraft.name, source: 'Edited on this device. Check the values against your aircraft manual.' };
+  };
+  onAircraft('#aircraft', (v) => {
+    const p = preset(v);
+    if (p) plan.aircraft = { ...p };
+  });
+  onAircraft('#ac-wind', (v) => edited({ maxWindMph: Math.max(5, Number(v) || plan.aircraft.maxWindMph) }));
+  onAircraft('#ac-tmin', (v) => edited({ minTempF: Number(v) }));
+  onAircraft('#ac-tmax', (v) => edited({ maxTempF: Number(v) }));
+  onAircraft('#ac-da', (v) => edited({ maxDensityAltFt: Math.max(1000, Number(v) || plan.aircraft.maxDensityAltFt) }));
+  onAircraft('#ac-ip', (v) => edited({ ipRating: v === 'yes' ? plan.aircraft.ipRating || 'rated' : '' }));
   onMission('#choice', (v) => (plan.authChoice = v as Plan['authChoice']));
   onMission('#notam-no', (v) => (plan.notamNumber = v.trim()));
   $('#run').addEventListener('click', run);
@@ -309,9 +351,11 @@ async function run() {
   running = new AbortController();
   renderArea();
   showTab('checks');
-  $('#tab-checks').innerHTML = '<p class="hint">Checking FAA airspace, MTR, SUA, TFR, airport and obstacle data…</p>';
+  $('#tab-checks').innerHTML = '<p class="hint">Checking FAA airspace, MTR, SUA, TFR, airport and obstacle data, and the weather…</p>';
   try {
-    result = await runChecks(plan, geo, running.signal);
+    const [r, w] = await Promise.all([runChecks(plan, geo, running.signal), loadWeather(geo.center, running.signal).catch(() => null)]);
+    result = r;
+    weather = w;
     mapView.drawReport(result.report);
   } catch (e) {
     $('#tab-checks').innerHTML = `<div class="banner unknown">Check failed: ${esc((e as Error).message)}</div>`;
@@ -327,37 +371,45 @@ function renderChecks() {
   const chip = $('#overall-chip');
   if (!result) {
     chip.classList.add('hidden');
-    if (!running) $('#tab-checks').innerHTML = '<p class="hint">Draw a flight area and tap Run airspace check.</p>';
+    if (!running) $('#tab-checks').innerHTML = '<p class="hint">Draw a flight area and tap Run checks.</p>';
     return;
   }
   const r = result.report;
   const auth = checkAuthorization(authInput(plan, geo), r.facts);
+  const wr = weatherReport();
   // Class, UASFM and standoff results are judged against the COA alone; the
   // authorization check already weighs them for every path. The rest still count.
   const covered = new Set(['class', 'uasfm', 'standoff']);
-  const overall = worst([auth.overall, ...r.checks.filter((c) => !covered.has(c.id)).map((c) => c.status)]);
+  const overall = worst([auth.overall, ...r.checks.filter((c) => !covered.has(c.id)).map((c) => c.status), ...(wr ? wr.checks.map((c) => c.status) : [])]);
   chip.className = `chip ${overall}`;
   chip.textContent = STATUS_LABEL[overall];
   const pathName = auth.path ? PATH_LABEL[auth.path] : '';
   const headline = {
     clear: `Covered under the ${pathName}. Nothing found to coordinate.`,
     caution: `Plan under the ${pathName}. Work through the items marked Caution.`,
-    stop: auth.checks[0].status === 'stop' ? auth.checks[0].summary : 'Not ready to fly. See the items marked Not covered.',
+    stop: auth.checks[0].status === 'stop' ? auth.checks[0].summary : 'Not ready to fly. See the items marked Not covered or No-go.',
     unknown: 'Some checks could not run. Check those items by hand before flying.',
   }[overall];
   const authCards = auth.checks.map((c, i) => card(c, i, 'a')).join('');
   const cards = r.checks.map((c, i) => card(c, i, 'r')).join('');
+  const win = planWindow(plan);
+  const tz = weather?.grid?.timeZone ?? undefined;
+  const wxCards = wr ? wr.checks.map((c, i) => card(c, i, 'w')).join('') : '';
   $('#tab-checks').innerHTML = `
     <div class="banner ${overall}">${esc(headline)}</div>
     <p class="hint">Checked ${new Date(result.ranAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} on the buffered area, at ${plan.altitudeFt} ft AGL.
       Change the mission and crew on the Area tab; this page updates without re-running the airspace check.</p>
     <h2>Authorization</h2>
     ${authCards}
+    <h2>Weather <button class="btn small" id="wx-refresh" ${weatherLoading ? 'disabled' : ''}>${weatherLoading ? 'Refreshing…' : 'Refresh weather'}</button></h2>
+    <p class="hint">For ${win.startSet ? '' : 'now, '}${esc(win.start.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }))} ${esc(fmtTime(win.start, tz))} to ${esc(fmtTime(win.end, tz))}, ${esc(plan.aircraft.name)}.${weather ? ` Weather loaded ${esc(fmtTime(new Date(weather.fetchedAt), tz))}.` : ''}</p>
+    ${wxCards}
     <h2>Airspace and hazards</h2>
     ${cards}
     <p class="disclaimer">This tool advises. The RPIC keeps final authority for the flight and must confirm airspace, TFRs and NOTAMs from official FAA sources before launch (POL III.2.a).</p>
   `;
   bindWhy($('#tab-checks'));
+  document.getElementById('wx-refresh')?.addEventListener('click', refreshWeather);
   document.querySelectorAll<HTMLLIElement>('.findings li[data-g="r"]').forEach((li) =>
     li.addEventListener('click', () => {
       const c = r.checks[Number(li.dataset.c)];
@@ -367,7 +419,40 @@ function renderChecks() {
   );
 }
 
-function card(c: CheckResult, i: number, group: 'a' | 'r'): string {
+function weatherReport(): WeatherReport | null {
+  if (!geo || !result) return null;
+  const win = planWindow(plan);
+  return evaluateWeather(
+    {
+      center: geo.center,
+      altitudeFt: plan.altitudeFt,
+      groundFt: result.groundFt,
+      start: win.start,
+      end: win.end,
+      now: new Date(),
+      aircraft: plan.aircraft,
+      timeZone: weather?.grid?.timeZone ?? undefined,
+      declaredLight: plan.light === 'auto' ? undefined : plan.light,
+    },
+    weather,
+  );
+}
+
+async function refreshWeather() {
+  if (!geo || weatherLoading) return;
+  weatherLoading = true;
+  renderChecks();
+  try {
+    weather = await loadWeather(geo.center);
+  } catch {
+    /* keep the last copy */
+  } finally {
+    weatherLoading = false;
+    renderChecks();
+  }
+}
+
+function card(c: CheckResult, i: number, group: 'a' | 'r' | 'w'): string {
   const open = c.status === 'stop' || c.status === 'caution' || c.status === 'unknown';
   const findings = c.findings
     .map(
@@ -380,7 +465,7 @@ function card(c: CheckResult, i: number, group: 'a' | 'r'): string {
     .join('');
   return `<details class="card" ${open ? 'open' : ''}>
     <summary><div class="card-head">
-      <span class="chip ${c.status}">${STATUS_LABEL[c.status]}</span>
+      <span class="chip ${c.status}">${group === 'w' && c.status === 'stop' ? 'No-go' : STATUS_LABEL[c.status]}</span>
       <div><div class="card-title">${esc(c.title)}</div><div class="card-sum">${esc(c.summary)}</div></div>
       <button class="why" data-rules="${c.rules.join(',')}" aria-label="Rules behind ${esc(c.title)}">Why?</button>
     </div></summary>
@@ -401,7 +486,7 @@ function bindWhy(root: HTMLElement) {
 }
 
 function showRules(ids: string[]) {
-  const docName = { COA: `COA ${AUTHORIZATIONS.COA.number}`, CoW: `CoW ${AUTHORIZATIONS.CoW.number}`, POL: 'FFS UAS Policy', OG: "FFS Operator's Guide", CFR: '14 CFR', SORA: 'SORA method', FFS: 'FFS rule' };
+  const docName = { COA: `COA ${AUTHORIZATIONS.COA.number}`, CoW: `CoW ${AUTHORIZATIONS.CoW.number}`, POL: 'FFS UAS Policy', OG: "FFS Operator's Guide", CFR: '14 CFR', SORA: 'SORA method', FFS: 'FFS rule', MFR: 'Aircraft limits' };
   $('#rule-body').innerHTML = ids
     .map((id) => PROVISIONS[id])
     .filter(Boolean)
@@ -443,6 +528,14 @@ async function renderData() {
         })
         .join('')}
       <tr><td>TFRs (time pulled from the FAA)</td><td>${esc(result.tfrSource)}</td><td>${result.tfrFetchedAt ? esc(new Date(result.tfrFetchedAt).toLocaleString()) : ''}</td></tr>
+      ${
+        weather
+          ? `<tr><td>Point forecast</td><td>${weather.grid ? `NWS ${esc(weather.grid.office)}` : `unavailable<br><small>${esc(weather.gridError ?? '')}</small>`}</td><td>${weather.grid?.updated ? esc(new Date(weather.grid.updated).toLocaleString()) : ''}</td></tr>
+      <tr><td>Winds aloft, temperature, pressure</td><td>${weather.model ? 'Open-Meteo' : `unavailable<br><small>${esc(weather.modelError ?? '')}</small>`}</td><td>${esc(new Date(weather.fetchedAt).toLocaleString())}</td></tr>
+      <tr><td>Smoke forecast</td><td>${weather.smoke ? 'NOAA NDGD' : `unavailable<br><small>${esc(weather.smokeError ?? '')}</small>`}</td><td></td></tr>
+      <tr><td>METAR / TAF (time pulled)</td><td>${esc(weather.stations.source)}${weather.stations.error && weather.stations.source !== 'live' ? `<br><small>${esc(weather.stations.error)}</small>` : ''}</td><td>${weather.stations.fetchedAt ? esc(new Date(weather.stations.fetchedAt).toLocaleString()) : ''}</td></tr>`
+          : ''
+      }
       <tr><td>Ground elevation</td><td>${result.groundAssumed ? 'assumed (no connection)' : 'USGS'}</td><td>${Math.round(result.groundFt)} ft MSL</td></tr>
       </table>`
     : '';
