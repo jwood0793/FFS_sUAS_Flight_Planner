@@ -1,48 +1,88 @@
 # FFS sUAS Flight Planner
 
-An installable, offline-capable web app (PWA) for Florida Forest Service remote pilots. One codebase runs on Android and iPhone phones, Android tablets and laptops. It runs on the device: there is no agency server, and plans stay on the device.
+A flight planning app for Florida Forest Service (FFS) remote pilots. It answers "can I fly here, under which authorization, and what do I have to do first," and it shows the COA, waiver or policy rule behind every answer.
 
-This first module is **airspace and hazards** (scope doc section A). Authorization check, weather, and the brief and risk assessment come next.
+The app is an **installable, offline-capable web app (PWA)**. One codebase runs on Android and iPhone phones, Android tablets and laptops. It runs on the device: there is no agency server, no account, and plans stay on the device. At the drone trailer it uses live FAA data over Starlink, and away from the trailer it falls back to data the pilot downloaded beforehand.
 
-## What it does
+> The app advises. The remote pilot in command keeps final authority for every flight and must confirm airspace, TFRs and NOTAMs from official FAA sources before launch (FFS UAS Policy III.2.a).
 
-1. **Draw the flight area** as a circle (the NOTAM point and radius), a polygon, or a route corridor (waypoints plus total width). Drop launch/recovery zone (LRZ) pins.
-2. **Buffered operating area.** The drawn area is grown by a SORA-style contingency margin (GNSS and position error, reaction time, stopping distance) and a 1:1 ground-risk buffer sized from the planned altitude and speed. Pilots can override either number. Every check runs on the buffered area.
-3. **Airspace checks**, each with a status (Clear, Caution, Not covered, Not checked) and a **Why?** button that shows the COA, CoW or policy provision behind it:
+## Who it's for
 
-| Check | Rule behind it | Data |
+FFS remote pilots only: qualified UAS pilots (UASP) and trainees. Visual observers, burn bosses, incident commanders, dispatch and the chain of command don't use the app. They receive what a pilot shares from it.
+
+## Authorizations it is built around
+
+| Document | Number | Effective |
 |---|---|---|
-| TFRs, including 91.137 wildfire TFRs, over or within 10 NM | COA authorization paragraph; CoW 23; POL V.1.m.i | FAA TFR GeoServer (tfr.faa.gov) |
-| Special use airspace: restricted/prohibited need approval; MOA, warning, alert need coordination | COA G.1, G.2; CoW 24, 28; POL I.3.f | FAA ADDS Special_Use_Airspace |
-| Airspace class at the planned altitude (COA is Class G only) | COA cover page, B.4; CoW Ops Authorized, 10.b, 11, 30 | FAA ADDS Class_Airspace |
-| UAS Facility Map ceilings | CoW 10.b, 11, 23, 30 | FAA UDDS UASFM grid |
-| COA H standoff rings: 5 NM towered, 3 NM instrument procedure, 2 NM other public airports, 2 NM heliports | COA H; CoW 21 | FAA ADDS US_Airport + Class B/C/D (tower inferred) |
-| MTRs drawn as corridors from their published left/right widths | COA G.1, G.2; OG section 12 | FAA ADDS MTRSegment |
-| Airports, heliports and strips within 5 NM (adjustable), nearest public airport, 1 SM hazard list | POL V.1.f to j; CoW 21, 22, 28; OG section 7 | FAA ADDS US_Airport |
-| Charted obstacles within 1 SM and the highest one | CoW 28.b.3 | FAA Digital Obstacle File |
+| Blanket Public Agency sUAS COA | 2026-ESA-19059 | Oct 20, 2026 to Oct 19, 2028 |
+| 14 CFR 91.113 Certificate of Waiver (BVLOS) | 91.113-2025-00043 | May 1, 2025 to May 31, 2029 |
+| FFS UAS Policy and Procedures; FFS UAS Operator's Guide 2026 | | |
 
-4. **NOTAM shape**: the point and minimum radius that encloses the drawn area (COA C.2).
-5. **KML export** of the flight area, buffered area, NOTAM circle and LRZ pins.
-6. **Offline**: the app shell and viewed map tiles are cached by the service worker. The Data tab downloads a Florida pack of every FAA layer plus a TFR snapshot. Checks use live FAA data when online and fall back to the pack automatically, and show which source and FAA effective dates each check used.
+Part 107 is also an authorization path. When the COA and CoW are used together, the stricter provision applies (CoW 9).
 
-Provision text lives in `src/rules/provisions.ts`. Update it when the COA (2026-ESA-19059) or CoW (91.113-2025-00043) is reissued.
+## MVP scope and build order
 
-## Run it
+The MVP has four sections, built in this order:
+
+| | Section | What it covers | Status |
+|---|---|---|---|
+| A | **Airspace and hazards** | Draw the flight area (circle, polygon or route corridor) with a SORA-style buffer and KML export; airspace class, UAS Facility Map ceilings, MTRs drawn at their published widths, special use airspace, TFRs including wildfire TFRs, COA airport and heliport standoff rings, nearby airports and strips, obstacles within 1 SM | Built; awaiting field test with live FAA data |
+| B | **Authorization check** | From area, altitude, VLOS or BVLOS, day or night and mission type: Part 107, COA, CoW, COA + CoW, or SGI / ATO COA needed. Crew and trainee rules, NOTAM requirement and 24 to 72 hour filing window | Next |
+| C | **Weather** | METAR/TAF and point forecast, wind and gusts at altitude, density altitude, visibility and cloud minimums, sunrise, sunset and twilight with night rules, smoke | Planned |
+| D | **Pre-flight brief and risk assessment** | Guided brief (Big 3, mission, communications, safety), CoW 1-mile hazard checklist, 12-hazard risk assessment with residual risk and approval level | Planned |
+
+Later phases, after the MVP: NOTAM helper, chain-of-command notifications, aerial ignition sphere calculator, battery planner, lost-link and emergency plan, crew currency and aircraft records (fed from Nova once FFS moves logging there in January 2027), and post-flight logging. The app supports Nova; it does not replace it.
+
+The full scope and requirements are in the project's scope document (v0.8).
+
+## Current status
+
+- **On `main`:** the app skeleton and the airspace and hazards module (section A), merged from [PR #1](https://github.com/jwood0793/FFS_sUAS_Flight_Planner/pull/1). It has 22 unit tests and was tested in a browser at phone and laptop sizes with sample data. It has **not yet been tested against live FAA data on a real device**. The first field check is whether a phone browser can load the FAA airspace layers and TFR feed directly.
+
+## Data sources
+
+All aviation data comes from free FAA public sources:
+
+| Data | Source |
+|---|---|
+| Class airspace, special use airspace, MTRs, airports and heliports, obstacles | FAA Aeronautical Data Delivery Service (adds-faa.opendata.arcgis.com), 28/56-day cycle |
+| UAS Facility Map ceilings | FAA UAS Data Delivery System (udds-faa.opendata.arcgis.com), named in CoW 23 |
+| TFRs | FAA TFR service (tfr.faa.gov) |
+| Ground elevation | USGS Elevation Point Query Service |
+| MTR and SUA scheduling agencies | DoD AP/1B; FAA JO 7400.10 (linked from findings) |
+
+The app shows which source and FAA effective dates each check used, and warns when cached data is past its cycle.
+
+## Run it locally
+
+You need [Node.js](https://nodejs.org) 20 or newer.
 
 ```bash
 npm install
-npm run dev        # development server
-npm test           # unit tests for geometry and checks
-npm run build      # production build in dist/
-npm run preview    # serve the build on the local network (installable)
+npm run dev        # development server at http://localhost:5173
+npm test           # unit tests
+npm run build      # type check and production build into dist/
+npm run preview    # serve the production build on your local network
 ```
 
-To install on a phone or tablet, open the served address in Chrome (Android) or Safari (iPhone) and use "Add to Home Screen". Browsers only allow install and offline mode over HTTPS or on `localhost`, so for field devices the `dist/` folder should be served from an HTTPS address (any static host works; nothing runs server-side).
+## Install on a phone, tablet or laptop
 
-## Known limits
+1. Serve the production build (`npm run build`, then put `dist/` on any static web host). Browsers only allow install and offline mode over **HTTPS** or on `localhost`, so field devices need an HTTPS address. Nothing runs server-side.
+2. Open that address:
+   - **Android (Chrome):** menu, then **Install app** or **Add to Home screen**.
+   - **iPhone (Safari):** Share, then **Add to Home Screen**.
+   - **Laptop (Chrome or Edge):** the install icon in the address bar.
+3. Open the app once while online, then go to the **Data** tab and tap **Download Florida pack** before heading out of coverage. The map keeps the tiles you have viewed.
 
-- The FAA airport layer has no control tower field. Towers are inferred from Class B, C and D airspace around the airport. Part-time towers count as towered (the stricter 5 NM ring).
-- MTR widths come from the FAA `WIDTHLEFT`/`WIDTHRIGHT` fields, read as NM relative to the direction of each segment. If a segment has no width, 5 NM each side is assumed and flagged.
-- The TFR feed gives the area and type but not altitudes or times; the finding links to the NOTAM for those and its point of contact.
-- Ag, tour and incident aircraft are not in any FAA dataset. The deconfliction check reminds the pilot to coordinate with Air Ops or the IC.
-- The app advises. The RPIC keeps final authority (POL III.2.a).
+## Repository layout
+
+```
+src/rules/provisions.ts   COA, CoW and policy text behind each check ("Why?" button)
+src/geo/                  shapes, SORA-style buffer, MTR corridors, KML export
+src/data/                 FAA data loading, offline pack, TFRs, elevation
+src/checks/               one pure function per check; evaluate() runs them all
+src/ui/, src/main.ts      map and screens
+test/                     unit tests
+```
+
+When the COA or CoW is reissued, update `src/rules/provisions.ts` and the effective dates in it.
