@@ -452,3 +452,26 @@ export function briefHtml(x: BriefDocInput): string {
 <style>body{font:14px/1.45 system-ui,sans-serif;max-width:800px;margin:16px auto;padding:0 12px}pre{white-space:pre-wrap;font:13px/1.45 ui-monospace,monospace}</style>
 </head><body><pre>${escHtml(briefText(x))}</pre></body></html>`;
 }
+
+// ---------- Clearing ----------
+
+/** Blank every pilot entry in one brief section, back to the defaults. */
+export function clearSection(b: BriefState, s: BriefSection): void {
+  const target = b as unknown as Record<string, unknown>;
+  const defaults = DEFAULT_BRIEF as unknown as Record<string, unknown>;
+  for (const it of s.items) {
+    if (it.input) target[it.input.field] = defaults[it.input.field];
+  }
+}
+
+/** Blank the scores, mitigations and residuals of the given hazards. */
+export function clearHazards(b: BriefState, ids: string[]): void {
+  for (const id of ids) delete b.risk[id];
+}
+
+/** Blank the whole risk assessment: every hazard, the ground type and the approver. */
+export function clearRisk(b: BriefState): void {
+  b.risk = {};
+  b.ground = '';
+  b.approver = '';
+}

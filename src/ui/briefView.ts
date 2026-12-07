@@ -7,7 +7,7 @@ import {
   GROUND_LABEL, GROUP_LABEL, LEVEL_LABEL, SEVERITY_LABEL, LIKELIHOOD_LABEL, assess, riskLevel,
   type GroundType, type Group, type Level, type Likelihood, type RiskAssessment, type ScoredHazard, type Severity,
 } from '../brief/risk';
-import { buildBrief, briefSignature, hazardEntry, readiness, DEFAULT_BRIEF, type BriefContext, type BriefItem, type BriefSection, type BriefState, type Readiness } from '../brief/brief';
+import { buildBrief, briefSignature, clearSection, clearHazards, clearRisk, hazardEntry, readiness, DEFAULT_BRIEF, type BriefContext, type BriefItem, type BriefSection, type BriefState, type Readiness } from '../brief/brief';
 
 export interface BriefModel {
   ctx: BriefContext;
@@ -108,6 +108,7 @@ function sectionHtml(b: BriefState, s: BriefSection): string {
       <div><div class="card-title">${esc(s.title)}</div>${s.note ? `<div class="card-sum">${esc(s.note)}</div>` : ''}</div>
       <button class="why" data-rules="${s.rules.join(',')}" aria-label="Rules behind ${esc(s.title)}">Why?</button></div></summary>
     <ul class="brief-items">${s.items.map((i) => itemHtml(b, i)).join('')}</ul>
+    ${s.items.some((i) => i.input) ? `<div class="row end"><button class="btn small" data-clear-sec="${s.id}">Clear ${esc(s.title)}</button></div>` : ''}
   </details>`;
 }
 
@@ -162,6 +163,7 @@ function hazardHtml(b: BriefState, h: ScoredHazard): string {
           : ''
       }
       ${h.issues.map((x) => `<p class="warn">${esc(x)}</p>`).join('')}
+      ${e && (h.scored || e.mitigations.length || e.custom) ? `<div class="row end"><button class="btn small" data-clear-hz="1">Clear hazard ${h.def.n}</button></div>` : ''}
     </div>
   </details>`;
 }
@@ -195,7 +197,14 @@ function riskHtml(b: BriefState, risk: RiskAssessment): string {
     ${risk.approval?.needsName ? `<label class="field">Approved by (${esc(risk.approval.who)})<input type="text" data-text="approver" value="${esc(b.approver)}" autocomplete="name"/></label>` : ''}
     <details class="card" data-part="risk-matrix" ${openParts.has('risk-matrix') ? 'open' : ''}><summary><div class="card-title">Scoring matrix</div></summary>${matrixHtml()}</details>
     <p class="hint">Open each hazard and pick a severity and likelihood. "What the checks found" shows what the airspace, weather and mission checks turned up for that hazard. Then pick mitigations and rescore what remains if they lower it.</p>
-    ${risk.hazards.map((h) => hazardHtml(b, h)).join('')}
+    ${(['air', 'ground', 'ops'] as Group[])
+      .map(
+        (grp) => `<div class="hz-group"><h3>${GROUP_LABEL[grp]} hazards ${chip(risk.groups[grp])}
+          <button class="btn small" data-clear-grp="${grp}">Clear ${GROUP_LABEL[grp].toLowerCase()}</button></h3>
+          ${risk.hazards.filter((h) => h.def.group === grp).map((h) => hazardHtml(b, h)).join('')}</div>`,
+      )
+      .join('')}
+    <div class="row"><button class="btn" id="risk-clear">Clear the whole risk assessment</button></div>
   `;
 }
 
@@ -213,6 +222,7 @@ function acksHtml(b: BriefState, ready: Readiness): string {
       <label class="field">Role<select id="ack-role">${['RPIC', 'VO', 'Remote pilot', 'Supervising UASP', 'Burn Boss / IC', 'Other'].map((r) => `<option>${r}</option>`).join('')}</select></label>
     </div>
     <div class="row"><button class="btn primary wide" id="ack-add">Acknowledge brief and risk</button></div>
+    ${b.acks.length ? '<div class="row end"><button class="btn small" id="ack-clear">Clear acknowledgments</button></div>' : ''}
   `;
 }
 
@@ -256,7 +266,7 @@ export function renderBriefTab(root: HTMLElement, d: BriefDeps) {
       <button class="btn" id="brief-dl">Download brief</button>
       <button class="btn" id="brief-kml">Export KML</button>
     </div>
-    <div class="row"><button class="btn" id="brief-new">Start a new brief</button></div>
+    <div class="row"><button class="btn" id="brief-new">Clear everything and start a new brief</button></div>
     <p class="disclaimer">This tool advises. The RPIC keeps final authority and can abort at any time (POL III.2.a). Keep the downloaded brief with the flight record for FAA inspection (CoW 28.a).</p>
   `;
   root.scrollTop = scroll;
@@ -343,6 +353,44 @@ function bind(root: HTMLElement, d: BriefDeps) {
     b.acks.push({ name, role, at: now });
     b.log.push({ at: now, text: `${name} (${role}) acknowledged. Risk ${model.ctx.risk.overall ? LEVEL_LABEL[model.ctx.risk.overall] : 'not scored'}; ${model.ctx.auth.path ? PATH_LABEL[model.ctx.auth.path] : 'no authorization path'}.` });
     if (b.log.length > 50) b.log.splice(0, b.log.length - 50);
+    commit();
+  });
+  const ask = (what: string) => window.confirm(`Clear ${what}? This can't be undone.`);
+  root.querySelectorAll<HTMLButtonElement>('[data-clear-sec]').forEach((el) =>
+    el.addEventListener('click', () => {
+      const sec = d.model!.sections.find((x) => x.id === el.dataset.clearSec);
+      if (!sec || !ask(`the ${sec.title} section`)) return;
+      clearSection(b, sec);
+      commit();
+    }),
+  );
+  root.querySelectorAll<HTMLButtonElement>('[data-clear-grp]').forEach((el) =>
+    el.addEventListener('click', () => {
+      const grp = el.dataset.clearGrp as Group;
+      if (!ask(`every ${GROUP_LABEL[grp].toLowerCase()} hazard${grp === 'ground' ? ' and the ground type' : ''}`)) return;
+      clearHazards(b, d.model!.ctx.risk.hazards.filter((h) => h.def.group === grp).map((h) => h.def.id));
+      if (grp === 'ground') b.ground = '';
+      commit();
+    }),
+  );
+  root.querySelectorAll<HTMLElement>('[data-hz]').forEach((body) =>
+    body.querySelector('[data-clear-hz]')?.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      if (!ask('this hazard\'s scores and mitigations')) return;
+      clearHazards(b, [body.dataset.hz!]);
+      commit();
+    }),
+  );
+  root.querySelector('#risk-clear')?.addEventListener('click', () => {
+    if (!ask('the whole risk assessment')) return;
+    clearRisk(b);
+    commit();
+  });
+  root.querySelector('#ack-clear')?.addEventListener('click', () => {
+    if (!ask('all crew acknowledgments')) return;
+    b.acks = [];
+    b.ackSig = '';
+    b.log.push({ at: new Date().toISOString(), text: 'Acknowledgments cleared.' });
     commit();
   });
   root.querySelector('#brief-share')?.addEventListener('click', () => d.exportBrief('share'));

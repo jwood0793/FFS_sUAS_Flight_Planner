@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as turf from '@turf/turf';
 import type { Feature, Point } from 'geojson';
 import { HAZARDS, assess, riskLevel, suggest, approvalFor, type RiskInput, type HazardEntry } from '../src/brief/risk';
-import { buildBrief, readiness, briefSignature, briefText, DEFAULT_BRIEF, type BriefContext, type BriefState } from '../src/brief/brief';
+import { buildBrief, readiness, briefSignature, briefText, clearSection, clearHazards, clearRisk, DEFAULT_BRIEF, type BriefContext, type BriefState } from '../src/brief/brief';
 import { checkAuthorization, type AuthInput } from '../src/checks/authorization';
 import type { AirspaceReport } from '../src/checks';
 import type { Airport } from '../src/checks/airports';
@@ -322,5 +322,31 @@ describe('brief blockers from the checks', () => {
     const s = buildBrief(b, c);
     expect(s[0].items[0].status).toBe('stop');
     expect(s.find((x) => x.id === 'safety')!.items.find((i) => i.id === 'deconflicted')!.status).toBe('stop');
+  });
+});
+
+describe('clear buttons', () => {
+  it('clears one brief section and leaves the others', () => {
+    const b = filled();
+    const s = buildBrief(b, ctxFor(b));
+    clearSection(b, s.find((x) => x.id === 'comms')!);
+    expect(b.dispatch).toBe(false);
+    expect(b.frequencies).toBe('');
+    expect(b.rpic).toBe('A. Pilot');
+    expect(b.objective).toBe('Map unit');
+  });
+
+  it('clears a group of hazards, or the whole risk assessment', () => {
+    const b = filled();
+    b.approver = 'J. Smith';
+    clearHazards(b, HAZARDS.filter((h) => h.group === 'air').map((h) => h.id));
+    let a = assess(riskInput(), b.risk);
+    expect(a.groups.air).toBeNull();
+    expect(a.groups.ops).not.toBeNull();
+    clearRisk(b);
+    a = assess(riskInput({ ground: b.ground }), b.risk, b.approver);
+    expect(a.hazards.every((h) => !h.scored)).toBe(true);
+    expect(b.ground).toBe('');
+    expect(b.approver).toBe('');
   });
 });
