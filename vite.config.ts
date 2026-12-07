@@ -1,7 +1,11 @@
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
+// BASE_PATH is set by the GitHub Pages workflow (site lives at /<repo>/). Locally it is '/'.
+const base = process.env.BASE_PATH ?? '/';
+
 export default defineConfig({
+  base,
   server: { host: true },
   preview: { host: true },
   plugins: [
@@ -16,7 +20,8 @@ export default defineConfig({
         background_color: '#1f3d2b',
         display: 'standalone',
         orientation: 'any',
-        start_url: '/',
+        start_url: base,
+        scope: base,
         icons: [
           { src: 'icon-192.png', sizes: '192x192', type: 'image/png' },
           { src: 'icon-512.png', sizes: '512x512', type: 'image/png' },

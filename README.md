@@ -67,12 +67,15 @@ npm run preview    # serve the production build on your local network
 
 ## Install on a phone, tablet or laptop
 
-1. Serve the production build (`npm run build`, then put `dist/` on any static web host). Browsers only allow install and offline mode over **HTTPS** or on `localhost`, so field devices need an HTTPS address. Nothing runs server-side.
-2. Open that address:
-   - **Android (Chrome):** menu, then **Install app** or **Add to Home screen**.
-   - **iPhone (Safari):** Share, then **Add to Home Screen**.
-   - **Laptop (Chrome or Edge):** the install icon in the address bar.
-3. Open the app once while online, then go to the **Data** tab and tap **Download Florida pack** before heading out of coverage. The map keeps the tiles you have viewed.
+The app is published by GitHub Pages at **https://jwood0793.github.io/FFS_sUAS_Flight_Planner/** (the workflow in `.github/workflows/pages.yml` rebuilds it on every merge to `main`). Browsers only allow install and offline mode over HTTPS, which Pages provides.
+
+1. Open that address on the device while online.
+   - **Android (Chrome):** menu (three dots), then **Install app** or **Add to Home screen**.
+   - **iPhone (Safari only):** Share button, then **Add to Home Screen**, then **Add**.
+   - **Laptop (Chrome or Edge):** the install icon at the right end of the address bar.
+2. Open the app from its home-screen icon. It runs full screen like a regular app.
+3. Before heading out of coverage, open the **Data** tab and tap **Download Florida pack**. Pan around your work area once so the map tiles are saved too.
+4. Updates install themselves the next time the app is opened with a connection.
 
 ## Repository layout
 
