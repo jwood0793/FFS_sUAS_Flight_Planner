@@ -7,7 +7,7 @@ import {
   GROUND_LABEL, GROUP_LABEL, LEVEL_LABEL, SEVERITY_LABEL, LIKELIHOOD_LABEL, assess, riskLevel,
   type GroundType, type Group, type Level, type Likelihood, type RiskAssessment, type ScoredHazard, type Severity,
 } from '../brief/risk';
-import { buildBrief, briefSignature, hazardEntry, readiness, DEFAULT_BRIEF, type BriefContext, type BriefItem, type BriefSection, type BriefState, type Readiness } from '../brief/brief';
+import { buildBrief, briefSignature, clearSection, clearHazards, clearRisk, hazardEntry, readiness, DEFAULT_BRIEF, type BriefContext, type BriefItem, type BriefSection, type BriefState, type Readiness } from '../brief/brief';
 
 export interface BriefModel {
   ctx: BriefContext;
@@ -108,12 +108,15 @@ function sectionHtml(b: BriefState, s: BriefSection): string {
       <div><div class="card-title">${esc(s.title)}</div>${s.note ? `<div class="card-sum">${esc(s.note)}</div>` : ''}</div>
       <button class="why" data-rules="${s.rules.join(',')}" aria-label="Rules behind ${esc(s.title)}">Why?</button></div></summary>
     <ul class="brief-items">${s.items.map((i) => itemHtml(b, i)).join('')}</ul>
+    ${s.items.some((i) => i.input) ? `<div class="row end"><button class="btn small" data-clear-sec="${s.id}">Clear ${esc(s.title)}</button></div>` : ''}
   </details>`;
 }
 
-const sevOptions = (cur: number) =>
+const sevOptions = (cur: number | null, blank: string) =>
+  `<option value="" ${cur == null ? 'selected' : ''}>${blank}</option>` +
   ([1, 2, 3, 4] as Severity[]).map((n) => `<option value="${n}" ${n === cur ? 'selected' : ''}>${n} ${SEVERITY_LABEL[n]}</option>`).join('');
-const likOptions = (cur: number) =>
+const likOptions = (cur: number | null, blank: string) =>
+  `<option value="" ${cur == null ? 'selected' : ''}>${blank}</option>` +
   ([1, 2, 3, 4, 5] as Likelihood[]).map((n) => `<option value="${n}" ${n === cur ? 'selected' : ''}>${n} ${LIKELIHOOD_LABEL[n]}</option>`).join('');
 
 function hazardHtml(b: BriefState, h: ScoredHazard): string {
@@ -123,31 +126,44 @@ function hazardHtml(b: BriefState, h: ScoredHazard): string {
   const sugLevel = riskLevel(s.severity, s.likelihood);
   const all = [...new Set([...h.def.mitigations, ...(e?.mitigations ?? [])])];
   const open = openParts.has(key);
+  const isSuggested = h.severity === s.severity && h.likelihood === s.likelihood;
+  const sum = h.scored
+    ? `${esc(LEVEL_LABEL[h.level!])}${h.resLevel !== h.level ? ` → ${esc(LEVEL_LABEL[h.resLevel!])} after mitigation` : ''}`
+    : 'Not scored yet';
+  const resSame = e?.resSeverity == null && e?.resLikelihood == null;
   return `<details class="card hazard" data-part="${key}" ${open ? 'open' : ''}>
     <summary><div class="card-head">
-      <span class="chip ${h.reviewed ? LEVEL_CHIP[h.resLevel] : 'unknown'}">${h.reviewed ? LEVEL_LABEL[h.resLevel] : 'Confirm'}</span>
+      <span class="chip ${h.scored ? LEVEL_CHIP[h.resLevel!] : 'unknown'}">${h.scored ? LEVEL_LABEL[h.resLevel!] : 'Score'}</span>
       <div><div class="card-title">${h.def.n}. ${esc(h.def.title)}</div>
-        <div class="card-sum">${esc(GROUP_LABEL[h.def.group])} · ${esc(LEVEL_LABEL[h.level])}${h.resLevel !== h.level ? ` → ${esc(LEVEL_LABEL[h.resLevel])} after mitigation` : ''}${s.na ? ' · not found for this flight' : ''}</div></div>
+        <div class="card-sum">${esc(GROUP_LABEL[h.def.group])} · ${sum}</div></div>
       <button class="why" data-rules="${h.def.rules.join(',')}" aria-label="Rules behind hazard ${h.def.n}">Why?</button>
     </div></summary>
     <div class="hz-body" data-hz="${h.def.id}">
-      <p class="hint">Suggested: ${s.severity} ${SEVERITY_LABEL[s.severity]} × ${s.likelihood} ${LIKELIHOOD_LABEL[s.likelihood]} = ${LEVEL_LABEL[sugLevel]}. From: ${esc(h.def.prefill)}.</p>
-      <ul class="reasons">${s.reasons.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>
       <div class="grid2">
-        <label class="field">Severity${h.overridden ? ' (changed)' : ''}<select data-score="severity">${sevOptions(h.severity)}</select></label>
-        <label class="field">Likelihood${h.overridden ? ' (changed)' : ''}<select data-score="likelihood">${likOptions(h.likelihood)}</select></label>
+        <label class="field">Severity<select data-score="severity">${sevOptions(h.severity, 'Pick severity')}</select></label>
+        <label class="field">Likelihood<select data-score="likelihood">${likOptions(h.likelihood, 'Pick likelihood')}</select></label>
       </div>
-      ${h.overridden ? '<button class="btn small" data-reset="1">Use suggested score</button>' : ''}
-      <div class="mitigations"><div class="sub">Mitigations</div>
+      <details class="suggest" data-part="sug-${h.def.id}" ${openParts.has(`sug-${h.def.id}`) ? 'open' : ''}>
+        <summary>What the checks found${s.na ? ' (not found for this flight)' : ''}</summary>
+        <ul class="reasons">${s.reasons.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>
+        <p class="hint">From: ${esc(h.def.prefill)}. A starting point from these findings would be ${s.severity} ${SEVERITY_LABEL[s.severity]} × ${s.likelihood} ${LIKELIHOOD_LABEL[s.likelihood]} = ${LEVEL_LABEL[sugLevel]}.</p>
+        ${isSuggested ? '' : `<button class="btn small" data-reset="1">Use ${s.severity} × ${s.likelihood}</button>`}
+      </details>
+      ${
+        h.scored
+          ? `<div class="mitigations"><div class="sub">Mitigations</div>
         ${all.map((m) => `<label class="check"><input type="checkbox" data-mit="${esc(m)}" ${e?.mitigations.includes(m) ? 'checked' : ''}/> ${esc(m)}</label>`).join('')}
         <label class="field">Other mitigation<input type="text" data-custom="1" value="${esc(e?.custom ?? '')}"/></label>
       </div>
       <div class="grid2">
-        <label class="field">Residual severity<select data-score="resSeverity">${sevOptions(h.resSeverity)}</select></label>
-        <label class="field">Residual likelihood<select data-score="resLikelihood">${likOptions(h.resLikelihood)}</select></label>
+        <label class="field">Residual severity<select data-score="resSeverity">${sevOptions(resSame || e?.resSeverity == null ? null : h.resSeverity, 'Same as starting')}</select></label>
+        <label class="field">Residual likelihood<select data-score="resLikelihood">${likOptions(resSame || e?.resLikelihood == null ? null : h.resLikelihood, 'Same as starting')}</select></label>
       </div>
+      <p class="hint">Residual risk: ${esc(LEVEL_LABEL[h.resLevel!])}</p>`
+          : ''
+      }
       ${h.issues.map((x) => `<p class="warn">${esc(x)}</p>`).join('')}
-      <label class="check strong"><input type="checkbox" data-reviewed="1" ${h.reviewed ? 'checked' : ''}/> I reviewed this hazard: residual risk ${esc(LEVEL_LABEL[h.resLevel])}</label>
+      ${e && (h.scored || e.mitigations.length || e.custom) ? `<div class="row end"><button class="btn small" data-clear-hz="1">Clear hazard ${h.def.n}</button></div>` : ''}
     </div>
   </details>`;
 }
@@ -160,7 +176,9 @@ function matrixHtml(): string {
 }
 
 function riskHtml(b: BriefState, risk: RiskAssessment): string {
-  const g = (k: Group) => `<div class="grp"><div class="sub">${GROUP_LABEL[k]}</div><span class="chip ${LEVEL_CHIP[risk.groups[k]]}">${LEVEL_LABEL[risk.groups[k]]}</span></div>`;
+  const chip = (l: Level | null) => (l ? `<span class="chip ${LEVEL_CHIP[l]}">${LEVEL_LABEL[l]}</span>` : '<span class="chip unknown">Not scored</span>');
+  const g = (k: Group) => `<div class="grp"><div class="sub">${GROUP_LABEL[k]}</div>${chip(risk.groups[k])}</div>`;
+  const left = risk.hazards.filter((h) => !h.scored).length;
   return `
     <h2>Risk assessment <button class="why" data-rules="FFS-risk,SORA-groups,POL-III">Why?</button></h2>
     <label class="field">Ground under the area (ground risk)
@@ -168,12 +186,25 @@ function riskHtml(b: BriefState, risk: RiskAssessment): string {
         .map(([k, t]) => `<option value="${k}" ${k === b.ground ? 'selected' : ''}>${esc(t)}</option>`)
         .join('')}</select></label>
     <div class="groups">${g('air')}${g('ground')}${g('ops')}
-      <div class="grp"><div class="sub">Overall</div><span class="chip ${LEVEL_CHIP[risk.overall]}">${LEVEL_LABEL[risk.overall]}</span></div></div>
-    <div class="banner ${risk.blocked ? 'stop' : LEVEL_CHIP[risk.overall]}">${esc(risk.approval.text)}</div>
-    ${risk.approval.needsName ? `<label class="field">Approved by (${esc(risk.approval.who)})<input type="text" data-text="approver" value="${esc(b.approver)}" autocomplete="name"/></label>` : ''}
+      <div class="grp"><div class="sub">Overall</div>${chip(risk.overall)}</div></div>
+    ${
+      risk.blocked
+        ? '<div class="banner stop">A hazard is Extremely High: no-go. Change the plan, or seek an SGI or ATO COA.</div>'
+        : risk.approval
+          ? `<div class="banner ${LEVEL_CHIP[risk.approval.level]}">${esc(risk.approval.text)}</div>`
+          : `<div class="banner unknown">Score all 12 hazards to see the overall risk and who accepts it (${left} left).</div>`
+    }
+    ${risk.approval?.needsName ? `<label class="field">Approved by (${esc(risk.approval.who)})<input type="text" data-text="approver" value="${esc(b.approver)}" autocomplete="name"/></label>` : ''}
     <details class="card" data-part="risk-matrix" ${openParts.has('risk-matrix') ? 'open' : ''}><summary><div class="card-title">Scoring matrix</div></summary>${matrixHtml()}</details>
-    <p class="hint">Scores start from the app's suggestion. Open each hazard, confirm or change the score, pick mitigations, rescore what remains, and tick "I reviewed this hazard".</p>
-    ${risk.hazards.map((h) => hazardHtml(b, h)).join('')}
+    <p class="hint">Open each hazard and pick a severity and likelihood. "What the checks found" shows what the airspace, weather and mission checks turned up for that hazard. Then pick mitigations and rescore what remains if they lower it.</p>
+    ${(['air', 'ground', 'ops'] as Group[])
+      .map(
+        (grp) => `<div class="hz-group"><h3>${GROUP_LABEL[grp]} hazards ${chip(risk.groups[grp])}
+          <button class="btn small" data-clear-grp="${grp}">Clear ${GROUP_LABEL[grp].toLowerCase()}</button></h3>
+          ${risk.hazards.filter((h) => h.def.group === grp).map((h) => hazardHtml(b, h)).join('')}</div>`,
+      )
+      .join('')}
+    <div class="row"><button class="btn" id="risk-clear">Clear the whole risk assessment</button></div>
   `;
 }
 
@@ -191,6 +222,7 @@ function acksHtml(b: BriefState, ready: Readiness): string {
       <label class="field">Role<select id="ack-role">${['RPIC', 'VO', 'Remote pilot', 'Supervising UASP', 'Burn Boss / IC', 'Other'].map((r) => `<option>${r}</option>`).join('')}</select></label>
     </div>
     <div class="row"><button class="btn primary wide" id="ack-add">Acknowledge brief and risk</button></div>
+    ${b.acks.length ? '<div class="row end"><button class="btn small" id="ack-clear">Clear acknowledgments</button></div>' : ''}
   `;
 }
 
@@ -234,7 +266,7 @@ export function renderBriefTab(root: HTMLElement, d: BriefDeps) {
       <button class="btn" id="brief-dl">Download brief</button>
       <button class="btn" id="brief-kml">Export KML</button>
     </div>
-    <div class="row"><button class="btn" id="brief-new">Start a new brief</button></div>
+    <div class="row"><button class="btn" id="brief-new">Clear everything and start a new brief</button></div>
     <p class="disclaimer">This tool advises. The RPIC keeps final authority and can abort at any time (POL III.2.a). Keep the downloaded brief with the flight record for FAA inspection (CoW 28.a).</p>
   `;
   root.scrollTop = scroll;
@@ -267,16 +299,19 @@ function bind(root: HTMLElement, d: BriefDeps) {
     body.querySelectorAll<HTMLSelectElement>('[data-score]').forEach((el) =>
       el.addEventListener('change', () => {
         const k = el.dataset.score as 'severity' | 'likelihood' | 'resSeverity' | 'resLikelihood';
-        (e as unknown as Record<string, number>)[k] = Number(el.value);
+        if (el.value === '') delete e[k];
+        else (e as unknown as Record<string, number>)[k] = Number(el.value);
         // A new starting score resets the residual so it is rescored from there.
         if (k === 'severity') delete e.resSeverity;
         if (k === 'likelihood') delete e.resLikelihood;
         commit();
       }),
     );
-    body.querySelector('[data-reset]')?.addEventListener('click', () => {
-      delete e.severity;
-      delete e.likelihood;
+    body.querySelector('[data-reset]')?.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      const sug = d.model!.ctx.risk.hazards.find((h) => h.def.id === body.dataset.hz)!.suggestion;
+      e.severity = sug.severity;
+      e.likelihood = sug.likelihood;
       delete e.resSeverity;
       delete e.resLikelihood;
       commit();
@@ -290,10 +325,6 @@ function bind(root: HTMLElement, d: BriefDeps) {
     );
     body.querySelector<HTMLInputElement>('[data-custom]')?.addEventListener('change', (ev) => {
       e.custom = (ev.target as HTMLInputElement).value.trim();
-      commit();
-    });
-    body.querySelector<HTMLInputElement>('[data-reviewed]')?.addEventListener('change', (ev) => {
-      e.reviewed = (ev.target as HTMLInputElement).checked;
       commit();
     });
   });
@@ -320,8 +351,46 @@ function bind(root: HTMLElement, d: BriefDeps) {
     }
     b.ackSig = sig;
     b.acks.push({ name, role, at: now });
-    b.log.push({ at: now, text: `${name} (${role}) acknowledged. Risk ${LEVEL_LABEL[model.ctx.risk.overall]}; ${model.ctx.auth.path ? PATH_LABEL[model.ctx.auth.path] : 'no authorization path'}.` });
+    b.log.push({ at: now, text: `${name} (${role}) acknowledged. Risk ${model.ctx.risk.overall ? LEVEL_LABEL[model.ctx.risk.overall] : 'not scored'}; ${model.ctx.auth.path ? PATH_LABEL[model.ctx.auth.path] : 'no authorization path'}.` });
     if (b.log.length > 50) b.log.splice(0, b.log.length - 50);
+    commit();
+  });
+  const ask = (what: string) => window.confirm(`Clear ${what}? This can't be undone.`);
+  root.querySelectorAll<HTMLButtonElement>('[data-clear-sec]').forEach((el) =>
+    el.addEventListener('click', () => {
+      const sec = d.model!.sections.find((x) => x.id === el.dataset.clearSec);
+      if (!sec || !ask(`the ${sec.title} section`)) return;
+      clearSection(b, sec);
+      commit();
+    }),
+  );
+  root.querySelectorAll<HTMLButtonElement>('[data-clear-grp]').forEach((el) =>
+    el.addEventListener('click', () => {
+      const grp = el.dataset.clearGrp as Group;
+      if (!ask(`every ${GROUP_LABEL[grp].toLowerCase()} hazard${grp === 'ground' ? ' and the ground type' : ''}`)) return;
+      clearHazards(b, d.model!.ctx.risk.hazards.filter((h) => h.def.group === grp).map((h) => h.def.id));
+      if (grp === 'ground') b.ground = '';
+      commit();
+    }),
+  );
+  root.querySelectorAll<HTMLElement>('[data-hz]').forEach((body) =>
+    body.querySelector('[data-clear-hz]')?.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      if (!ask('this hazard\'s scores and mitigations')) return;
+      clearHazards(b, [body.dataset.hz!]);
+      commit();
+    }),
+  );
+  root.querySelector('#risk-clear')?.addEventListener('click', () => {
+    if (!ask('the whole risk assessment')) return;
+    clearRisk(b);
+    commit();
+  });
+  root.querySelector('#ack-clear')?.addEventListener('click', () => {
+    if (!ask('all crew acknowledgments')) return;
+    b.acks = [];
+    b.ackSig = '';
+    b.log.push({ at: new Date().toISOString(), text: 'Acknowledgments cleared.' });
     commit();
   });
   root.querySelector('#brief-share')?.addEventListener('click', () => d.exportBrief('share'));
