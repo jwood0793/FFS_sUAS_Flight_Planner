@@ -8,6 +8,8 @@ import { evaluate, type AirspaceReport } from './checks';
 import type { CheckContext } from './checks/types';
 import type { DatasetId } from './data/sources';
 import type { Los, Light, Mission, NearStructure, PathChoice, AuthInput } from './checks/authorization';
+import { DEFAULT_AIRCRAFT, type AircraftLimits } from './weather/aircraft';
+import { windowLight } from './weather/sun';
 
 export interface Plan {
   name: string;
@@ -20,7 +22,8 @@ export interface Plan {
   lrz: { name: string; at: LonLat }[];
   // Mission and crew (authorization check, scope section B)
   los: Los;
-  light: Light;
+  /** 'auto' works it out from the planned start, duration and the sun. */
+  light: Light | 'auto';
   mission: Mission;
   nearStructure: NearStructure;
   pilot: 'uasp' | 'trainee';
@@ -28,6 +31,9 @@ export interface Plan {
   hasVO: boolean;
   /** Planned start, local time, as an <input type="datetime-local"> value; blank if not set. */
   flightStart: string;
+  /** Planned flight window length, minutes (weather and daylight checks). */
+  durationMin: number;
+  aircraft: AircraftLimits;
   notamNumber: string;
   authChoice: PathChoice;
 }
@@ -42,16 +48,35 @@ export const DEFAULT_PLAN: Plan = {
   deconflictNm: 5,
   lrz: [],
   los: 'VLOS',
-  light: 'day',
+  light: 'auto',
   mission: 'routine',
   nearStructure: 'none',
   pilot: 'uasp',
   supervisor: '',
   hasVO: false,
   flightStart: '',
+  durationMin: 60,
+  aircraft: { ...DEFAULT_AIRCRAFT },
   notamNumber: '',
   authChoice: 'auto',
 };
+
+/** Planned start (or now, if not set) and end of the flight window. */
+export function planWindow(plan: Plan, now = new Date()): { start: Date; end: Date; startSet: boolean } {
+  const parsed = plan.flightStart ? new Date(plan.flightStart) : null;
+  const ok = !!parsed && !Number.isNaN(parsed.getTime());
+  const start = ok ? (parsed as Date) : now;
+  const mins = Math.min(24 * 60, Math.max(5, plan.durationMin || 60));
+  return { start, end: new Date(start.getTime() + mins * 60000), startSet: ok };
+}
+
+/** The light the authorization check uses: the pilot's pick, or the darkest phase of the window. */
+export function effectiveLight(plan: Plan, geo: Geometry | null, now = new Date()): Light {
+  if (plan.light !== 'auto') return plan.light;
+  if (!geo) return 'day';
+  const w = planWindow(plan, now);
+  return windowLight(w.start, w.end, geo.center[1], geo.center[0]).worst;
+}
 
 /** Inputs for the authorization check from the plan and its geometry. */
 export function authInput(plan: Plan, geo: Geometry | null, now = new Date()): AuthInput {
@@ -59,7 +84,7 @@ export function authInput(plan: Plan, geo: Geometry | null, now = new Date()): A
   return {
     altitudeFt: plan.altitudeFt,
     los: plan.los,
-    light: plan.light,
+    light: effectiveLight(plan, geo, now),
     mission: plan.mission,
     nearStructure: plan.nearStructure,
     pilot: plan.pilot,

@@ -91,3 +91,9 @@ export const ELEVATION_URL = 'https://epqs.nationalmap.gov/v1/json';
 
 /** Florida plus a margin, for the offline data pack. [w, s, e, n] */
 export const FLORIDA_BBOX: [number, number, number, number] = [-88.0, 24.0, -79.5, 31.5];
+
+/** METARs and TAFs for Florida and neighbors, refreshed by the deploy workflow (aviationweather.gov blocks browser requests). */
+export const WX_DATA_PATH = 'data/wx.json';
+export const NWS_API = 'https://api.weather.gov';
+export const OPEN_METEO_URL = 'https://api.open-meteo.com/v1/forecast';
+export const SMOKE_IMAGE_SERVER = 'https://mapservices.weather.noaa.gov/raster/rest/services/air_quality/ndgd_smoke_sfc_1hr_avg_time/ImageServer';

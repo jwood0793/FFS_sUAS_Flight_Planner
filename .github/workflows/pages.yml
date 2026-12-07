@@ -1,7 +1,7 @@
 name: Deploy to GitHub Pages
 
-# Builds the app and publishes it with fresh FAA data (data/tfr.json and
-# data/mtr.json, see scripts/fetch-data.mjs). The schedule keeps the TFR list
+# Builds the app and publishes it with fresh FAA data (data/tfr.json,
+# data/mtr.json and data/wx.json, see scripts/fetch-data.mjs). The schedule keeps the TFR list
 # about 15 minutes fresh; GitHub may start scheduled runs a few minutes late.
 on:
   push:
@@ -34,7 +34,7 @@ jobs:
       - run: npm run build
         env:
           BASE_PATH: /${{ github.event.repository.name }}/
-      - name: Fetch TFRs and military training routes
+      - name: Fetch TFRs, military training routes, METARs and TAFs
         run: node scripts/fetch-data.mjs dist/data
         env:
           SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
