@@ -32,6 +32,13 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,svg,png}'],
         runtimeCaching: [
           {
+            // TFR and MTR files published by the deploy workflow: always try for the newest,
+            // fall back to the last copy when offline.
+            urlPattern: ({ url, sameOrigin }) => sameOrigin && /\/data\/[a-z]+\.json$/.test(url.pathname),
+            handler: 'NetworkFirst',
+            options: { cacheName: 'ffs-data', networkTimeoutSeconds: 8, expiration: { maxEntries: 10 }, cacheableResponse: { statuses: [200] } },
+          },
+          {
             // Map tiles: keep what the pilot has viewed so the map works away from the trailer.
             urlPattern: ({ url }) => url.hostname === 'tile.openstreetmap.org' || url.hostname === 'server.arcgisonline.com',
             handler: 'CacheFirst',

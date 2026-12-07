@@ -1,0 +1,143 @@
+#!/usr/bin/env node
+// Fetch the data the browser can't get on its own and write it next to the app.
+//
+//   node scripts/fetch-data.mjs <outDir>
+//
+// Writes <outDir>/tfr.json (FAA TFR areas) and <outDir>/mtr.json (military
+// training routes from the FAA NASR 28-day file). Runs in the GitHub Pages
+// workflow on every deploy and every 15 minutes. If a source fails, the copy
+// already on the live site (SITE_URL) is kept, so the app sees its real age.
+
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { parseCsv, buildMtrFeatures, nasrCycle } from './mtr-parse.mjs';
+
+const TFR_WFS_URL =
+  'https://tfr.faa.gov/geoserver/TFR/ows?service=WFS&version=1.1.0&request=GetFeature&typeName=TFR:V_TFR_LOC&maxFeatures=2000&outputFormat=application/json&srsname=EPSG:4326';
+const NASR_BASE_URL = 'https://nfdc.faa.gov/webContent/28DaySub/extra/';
+/** Keep MTR legs that reach this box (Florida plus neighbors), to keep the file small. [w, s, e, n] */
+const MTR_COVERAGE = [-91, 23, -76, 34];
+const TFR_KEEP = ['NOTAM_KEY', 'TITLE', 'LEGAL', 'STATE', 'CNS_LOCATION_ID', 'LAST_MODIFICATION_DATETIME'];
+
+const outDir = process.argv[2] ?? 'dist/data';
+const siteUrl = (process.env.SITE_URL ?? '').replace(/\/?$/, '/');
+mkdirSync(outDir, { recursive: true });
+
+async function fetchWithRetry(url, opts = {}, tries = 3) {
+  let last;
+  for (let i = 0; i < tries; i++) {
+    try {
+      const res = await fetch(url, { ...opts, signal: AbortSignal.timeout(opts.timeoutMs ?? 60000) });
+      if (!res.ok) throw new Error(`HTTP ${res.status} from ${new URL(url).host}`);
+      return res;
+    } catch (e) {
+      last = e;
+      await new Promise((r) => setTimeout(r, 2000 * (i + 1)));
+    }
+  }
+  throw last;
+}
+
+async function previous(name) {
+  if (siteUrl === '/') return null;
+  try {
+    const res = await fetchWithRetry(`${siteUrl}data/${name}`, { timeoutMs: 30000 }, 2);
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+const write = (name, obj) => writeFileSync(join(outDir, name), JSON.stringify(obj));
+
+async function tfr() {
+  try {
+    const res = await fetchWithRetry(TFR_WFS_URL);
+    const json = await res.json();
+    if (!Array.isArray(json.features)) throw new Error('TFR service returned no feature list');
+    const features = json.features
+      .filter((f) => f.geometry)
+      .map((f) => ({
+        type: 'Feature',
+        geometry: f.geometry,
+        properties: Object.fromEntries(TFR_KEEP.map((k) => [k, f.properties?.[k] ?? null])),
+      }));
+    write('tfr.json', { type: 'FeatureCollection', fetchedAt: new Date().toISOString(), source: 'tfr.faa.gov', features });
+    console.log(`tfr.json: ${features.length} areas`);
+  } catch (e) {
+    const msg = String(e?.message ?? e);
+    const prev = await previous('tfr.json');
+    if (prev?.features) {
+      write('tfr.json', { ...prev, error: `Last refresh failed: ${msg}` });
+      console.warn(`tfr.json: refresh failed (${msg}); kept copy from ${prev.fetchedAt}`);
+    } else {
+      write('tfr.json', { type: 'FeatureCollection', fetchedAt: null, source: 'tfr.faa.gov', features: [], error: msg });
+      console.warn(`tfr.json: refresh failed (${msg}); no earlier copy`);
+    }
+  }
+}
+
+async function mtr() {
+  const cycle = nasrCycle();
+  const prev = await previous('mtr.json');
+  if (prev?.cycle === cycle.id && prev.features?.length && !process.env.FORCE_NASR) {
+    write('mtr.json', prev);
+    console.log(`mtr.json: cycle ${cycle.id} already published, reused`);
+    return;
+  }
+  const work = mkdtempSync(join(tmpdir(), 'nasr-'));
+  try {
+    const zip = join(work, 'nasr.zip');
+    // File names use a two-digit day ("05_Feb_2027"); try the unpadded form too.
+    const names = [cycle.fileName, cycle.fileName.replace(/^0/, '')].filter((n, i, a) => a.indexOf(n) === i);
+    let res;
+    for (const n of names) {
+      try {
+        res = await fetchWithRetry(NASR_BASE_URL + n, { timeoutMs: 300000 }, 2);
+        cycle.fileName = n;
+        break;
+      } catch (e) {
+        if (n === names[names.length - 1]) throw e;
+      }
+    }
+    writeFileSync(zip, Buffer.from(await res.arrayBuffer()));
+    execFileSync('unzip', ['-o', '-q', '-j', zip, 'MTR_BASE.csv', 'MTR_PT.csv', 'MTR_WDTH.csv', 'MTR_AGY.csv', '-d', work]);
+    const read = (f) => parseCsv(readFileSync(join(work, f), 'latin1'));
+    const { features: all, stats } = buildMtrFeatures({
+      base: read('MTR_BASE.csv'),
+      points: read('MTR_PT.csv'),
+      widths: read('MTR_WDTH.csv'),
+      agencies: read('MTR_AGY.csv'),
+    });
+    if (stats.routes < 100) throw new Error(`only ${stats.routes} routes parsed`);
+    const [w, s, e, n] = MTR_COVERAGE;
+    const features = all.filter((f) => f.geometry.coordinates.some(([x, y]) => x >= w && x <= e && y >= s && y <= n));
+    write('mtr.json', {
+      type: 'FeatureCollection',
+      cycle: cycle.id,
+      effective: cycle.effective,
+      source: NASR_BASE_URL + cycle.fileName,
+      generatedAt: new Date().toISOString(),
+      features,
+    });
+    console.log(
+      `mtr.json: cycle ${cycle.id}, ${stats.routes} routes, ${stats.legs} legs (${stats.legsAssumed} with width assumed), ${features.length} of ${all.length} features kept for the Southeast`,
+    );
+    if (stats.routesNoWidth.length) console.log(`  routes with no readable width: ${stats.routesNoWidth.join(', ')}`);
+  } catch (e) {
+    const msg = String(e?.message ?? e);
+    if (prev?.features) {
+      write('mtr.json', { ...prev, error: `Could not load NASR cycle ${cycle.id}: ${msg}` });
+      console.warn(`mtr.json: NASR load failed (${msg}); kept cycle ${prev.cycle}`);
+    } else {
+      write('mtr.json', { type: 'FeatureCollection', cycle: null, effective: null, features: [], error: msg });
+      console.error(`mtr.json: NASR load failed (${msg}) and no earlier copy`);
+    }
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
+await Promise.all([tfr(), mtr()]);

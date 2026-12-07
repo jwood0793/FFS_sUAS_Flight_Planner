@@ -37,7 +37,7 @@ The full scope and requirements are in the project's scope document (v0.8).
 
 ## Current status
 
-- **On `main`:** the app skeleton and the airspace and hazards module (section A), merged from [PR #1](https://github.com/jwood0793/FFS_sUAS_Flight_Planner/pull/1). It has 22 unit tests and was tested in a browser at phone and laptop sizes with sample data. It has **not yet been tested against live FAA data on a real device**. The first field check is whether a phone browser can load the FAA airspace layers and TFR feed directly.
+- **On `main`:** the app skeleton and the airspace and hazards module (section A), merged from [PR #1](https://github.com/jwood0793/FFS_sUAS_Flight_Planner/pull/1). It has 22 unit tests and was tested in a browser at phone and laptop sizes with sample data. Deployed to GitHub Pages ([PR #3](https://github.com/jwood0793/FFS_sUAS_Flight_Planner/pull/3)). The first field test on a phone (Dec 2026) found that tfr.faa.gov refuses requests from other websites and that the FAA's ArcGIS MTR layer has no VR routes. Both now come from the data job described below.
 
 ## Data sources
 
@@ -45,13 +45,23 @@ All aviation data comes from free FAA public sources:
 
 | Data | Source |
 |---|---|
-| Class airspace, special use airspace, MTRs, airports and heliports, obstacles | FAA Aeronautical Data Delivery Service (adds-faa.opendata.arcgis.com), 28/56-day cycle |
+| Class airspace, special use airspace, airports and heliports, obstacles | FAA Aeronautical Data Delivery Service (adds-faa.opendata.arcgis.com), 28/56-day cycle, loaded live by the app |
+| Military training routes (IR, VR, SR), widths, altitudes, scheduling agencies and phone numbers | FAA NASR 28-day subscription CSV files (nfdc.faa.gov), published by the data job |
 | UAS Facility Map ceilings | FAA UAS Data Delivery System (udds-faa.opendata.arcgis.com), named in CoW 23 |
-| TFRs | FAA TFR service (tfr.faa.gov) |
+| TFRs | FAA TFR site's GeoServer (tfr.faa.gov), published by the data job about every 15 minutes |
 | Ground elevation | USGS Elevation Point Query Service |
-| MTR and SUA scheduling agencies | DoD AP/1B; FAA JO 7400.10 (linked from findings) |
+| SUA scheduling agencies, MTR cross-check | DoD AP/1B; FAA JO 7400.10 (linked from findings) |
 
 The app shows which source and FAA effective dates each check used, and warns when cached data is past its cycle.
+
+### Data job
+
+`scripts/fetch-data.mjs` runs in the Pages workflow on every deploy and every 15 minutes. It writes two files next to the app:
+
+- `data/tfr.json`: all current TFR areas. The TFR check shows how long ago the list was pulled; it turns to caution after an hour and unknown after three hours, and always points to tfr.faa.gov for the final check.
+- `data/mtr.json`: MTR legs for Florida and neighboring states, rebuilt when a new NASR cycle starts. Width text such as "1 NM EITHER SIDE OF CENTERLINE FROM L TO N" is read leg by leg. Where widths overlap the wider one wins, and a leg with no readable width gets the route's widest width (flagged in the finding).
+
+If the FAA is down, the job keeps the copy already on the site, so the app reports its true age. GitHub pauses scheduled workflows in a public repository after 60 days without a commit; re-enable it from the Actions tab if the TFR age warning appears every time. To try the data locally, run `node scripts/fetch-data.mjs public/data` (needs internet access to the FAA sites) before `npm run dev`.
 
 ## Run it locally
 
