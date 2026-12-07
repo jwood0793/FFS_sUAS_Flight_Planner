@@ -576,6 +576,13 @@ const list: Provision[] = [
     text: 'FFS has no risk assessment form, so the app uses this one: 12 hazards scored for severity (1 Negligible to 4 Catastrophic) and likelihood (1 Improbable to 5 Frequent), mitigations recorded, residual risk rescored. The highest residual risk sets who accepts it: Low and Medium, the RPIC (Medium with mitigations briefed to the crew); High, the UAS Operations Manager, or the IC / Burn Boss on an incident or burn; Extremely High, no-go. Accepted for now by James on Dec 1, 2026, pending field use and UAS program review.',
   },
   {
+    id: 'SORA-population',
+    doc: 'SORA',
+    ref: 'JARUS SORA 2.5 intrinsic ground risk; FFS scope D6',
+    title: 'Population density under the area',
+    text: 'SORA 2.5 rates ground risk from the highest population density anywhere in the flight area plus its ground risk buffer, in bands of under 5, 50, 500, 5,000 and 50,000 people per km². The app reads 2020 Census block counts, spread over a grid of about 200 m cells, and suggests a ground type from the highest cell in the buffered area: under 5 per km² = no people or roads; under 500 = a few people or roads; 500 and up = people, busy roads or buildings. Census counts residents at home, so roads, work sites, campgrounds, events and growth since 2020 are not in it. The pilot confirms what is actually there.',
+  },
+  {
     id: 'SORA-groups',
     doc: 'SORA',
     ref: 'JARUS SORA idea; FFS scope D6',

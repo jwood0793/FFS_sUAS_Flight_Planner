@@ -5,7 +5,9 @@
 //
 // Writes <outDir>/tfr.json (FAA TFR areas), <outDir>/mtr.json (military
 // training routes from the FAA NASR 28-day file) and <outDir>/wx.json (METARs
-// and TAFs from aviationweather.gov, which also blocks browser requests). Runs in the GitHub Pages
+// and TAFs from aviationweather.gov, which also blocks browser requests) and
+// <outDir>/population.dat (Census 2020 people per km² on a Florida grid, built
+// once from the Census block file and then reused from the live site). Runs in the GitHub Pages
 // workflow on every deploy and every 15 minutes. If a source fails, the copy
 // already on the live site (SITE_URL) is kept, so the app sees its real age.
 
@@ -14,9 +16,12 @@ import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseCsv, buildMtrFeatures, nasrCycle } from './mtr-parse.mjs';
+import { buildPopulation, readPopFile, tigerBlocks, POP_VERSION } from './pop-parse.mjs';
 
 const TFR_WFS_URL =
   'https://tfr.faa.gov/geoserver/TFR/ows?service=WFS&version=1.1.0&request=GetFeature&typeName=TFR:V_TFR_LOC&maxFeatures=2000&outputFormat=application/json&srsname=EPSG:4326';
+/** Census TIGER/Line 2020 tabulation blocks for Florida (state FIPS 12), with 2020 population. Static: 2020 Census counts don't change. */
+const CENSUS_BLOCKS_URL = 'https://www2.census.gov/geo/tiger/TIGER2020/TABBLOCK20/tl_2020_12_tabblock20.zip';
 const NASR_BASE_URL = 'https://nfdc.faa.gov/webContent/28DaySub/extra/';
 /** Keep MTR legs that reach this box (Florida plus neighbors), to keep the file small. [w, s, e, n] */
 const MTR_COVERAGE = [-91, 23, -76, 34];
@@ -189,4 +194,42 @@ async function wx() {
   }
 }
 
-await Promise.all([tfr(), mtr(), wx()]);
+/**
+ * Population grid. The 2020 Census doesn't change, so the copy on the live
+ * site is reused when its version matches; the Census file (a few hundred MB)
+ * is downloaded only when the grid format changes or FORCE_POPULATION is set.
+ */
+async function population() {
+  if (siteUrl !== '/' && !process.env.FORCE_POPULATION) {
+    try {
+      const res = await fetchWithRetry(`${siteUrl}data/population.dat`, { timeoutMs: 60000 }, 2);
+      const buf = Buffer.from(await res.arrayBuffer());
+      const { header } = readPopFile(buf);
+      if (header.version === POP_VERSION) {
+        writeFileSync(join(outDir, 'population.dat'), buf);
+        console.log(`population.dat: ${POP_VERSION} already published, reused`);
+        return;
+      }
+    } catch {
+      /* not published yet, or an older format */
+    }
+  }
+  const work = mkdtempSync(join(tmpdir(), 'census-'));
+  try {
+    const res = await fetchWithRetry(CENSUS_BLOCKS_URL, { timeoutMs: 600000 });
+    const zip = join(work, 'blocks.zip');
+    writeFileSync(zip, Buffer.from(await res.arrayBuffer()));
+    execFileSync('unzip', ['-o', '-q', '-j', zip, 'tl_2020_12_tabblock20.dbf', '-d', work]);
+    const dbf = readFileSync(join(work, 'tl_2020_12_tabblock20.dbf'));
+    const { header, file } = buildPopulation(tigerBlocks(dbf), { url: CENSUS_BLOCKS_URL });
+    writeFileSync(join(outDir, 'population.dat'), file);
+    console.log(`population.dat: ${header.cols}x${header.rows} cells, ${header.people.toLocaleString('en-US')} people (${header.inGrid.toLocaleString('en-US')} in grid), ${(file.length / 1e6).toFixed(2)} MB`);
+  } catch (e) {
+    // Nothing to fall back to here: the app reports population data as unavailable and keeps the pilot's pick.
+    console.warn(`population.dat: build failed (${String(e?.message ?? e)}); not published this run`);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
+await Promise.all([tfr(), mtr(), wx(), population()]);

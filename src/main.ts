@@ -16,7 +16,9 @@ import { downloadPack, packSummary, clearPack } from './data/store';
 import { DATASETS } from './data/sources';
 import { effectiveEnd } from './data/arcgis';
 import type { CheckResult } from './checks/types';
-import { briefModel, renderBriefTab, readyChip, type BriefModel } from './ui/briefView';
+import { briefModel, renderBriefTab, readyChip, type BriefModel, type PopulationInput } from './ui/briefView';
+import { loadPopulation, populationSaved, type PopulationGrid, type PopulationResult } from './data/population';
+import { populationReport, type PopulationReport } from './checks/population';
 import { briefText, briefHtml } from './brief/brief';
 
 const STORE_KEY = 'ffs-plan-v1';
@@ -51,6 +53,9 @@ let plan = loadPlan();
 let geo: Geometry | null = null;
 let result: RunResult | null = null;
 let weather: WeatherData | null = null;
+let population: PopulationResult | null = null;
+/** Census population for the current geometry, worked out once per geometry. */
+let popCache: { geo: Geometry; grid: PopulationGrid; report: PopulationReport | null } | null = null;
 let weatherLoading = false;
 let running: AbortController | null = null;
 let draftKind: 'polygon' | 'corridor' | null = null;
@@ -396,9 +401,14 @@ async function run() {
   showTab('checks');
   $('#tab-checks').innerHTML = '<p class="hint">Checking FAA airspace, MTR, SUA, TFR, airport and obstacle data, and the weather…</p>';
   try {
-    const [r, w] = await Promise.all([runChecks(plan, geo, running.signal), loadWeather(geo.center, running.signal).catch(() => null)]);
+    const [r, w, p] = await Promise.all([
+      runChecks(plan, geo, running.signal),
+      loadWeather(geo.center, running.signal).catch(() => null),
+      loadPopulation(running.signal).catch(() => null),
+    ]);
     result = r;
     weather = w;
+    population = p;
     mapView.drawReport(result.report);
   } catch (e) {
     $('#tab-checks').innerHTML = `<div class="banner unknown">Check failed: ${esc((e as Error).message)}</div>`;
@@ -472,7 +482,21 @@ function renderChecks() {
 // ---------- Brief tab (scope section D) ----------
 function currentBrief(): BriefModel | null {
   if (!geo || !result) return null;
-  return briefModel(plan, geo, result, checkAuthorization(authInput(plan, geo), result.report.facts), weatherReport());
+  return briefModel(plan, geo, result, checkAuthorization(authInput(plan, geo), result.report.facts), weatherReport(), populationInput(geo));
+}
+
+function populationInput(g: Geometry): PopulationInput {
+  const grid = population?.grid;
+  if (!grid) {
+    return {
+      report: null,
+      note: `Census population data is not on this device yet${population?.error ? ` (${population.error})` : ''}. Run the check with a connection, or download the Florida pack on the Data tab.`,
+    };
+  }
+  if (popCache?.geo !== g || popCache.grid !== grid) {
+    popCache = { geo: g, grid, report: populationReport(grid, g.flight, g.buffered, population!.source) };
+  }
+  return { report: popCache.report, note: '' };
 }
 
 function renderBrief() {
@@ -612,6 +636,7 @@ function exportKml() {
 async function renderData() {
   const body = $('#tab-data');
   const pack = await packSummary();
+  const popSaved = await populationSaved();
   const now = Date.now();
   const lastRun = result
     ? `<h2>Last check</h2><table class="data"><tr><th>Dataset</th><th>Source</th><th>Effective</th></tr>
@@ -631,6 +656,7 @@ async function renderData() {
       <tr><td>METAR / TAF (time pulled)</td><td>${esc(weather.stations.source)}${weather.stations.error && weather.stations.source !== 'live' ? `<br><small>${esc(weather.stations.error)}</small>` : ''}</td><td>${weather.stations.fetchedAt ? esc(new Date(weather.stations.fetchedAt).toLocaleString()) : ''}</td></tr>`
           : ''
       }
+      <tr><td>Population (Census ${esc(population?.grid?.header.vintage ?? '2020')})</td><td>${population?.grid ? esc(population.source) : `unavailable${population?.error ? `<br><small>${esc(population.error)}</small>` : ''}`}</td><td>${population?.savedAt ? esc(new Date(population.savedAt).toLocaleDateString()) : ''}</td></tr>
       <tr><td>Ground elevation</td><td>${result.groundAssumed ? 'assumed (no connection)' : 'USGS'}</td><td>${Math.round(result.groundFt)} ft MSL</td></tr>
       </table>`
     : '';
@@ -647,6 +673,7 @@ async function renderData() {
             .join('')}</table>`
         : '<p class="hint">No offline pack saved on this device.</p>'
     }
+    <p class="hint">Census 2020 population grid (ground risk hint): ${popSaved ? `saved on this device ${esc(new Date(popSaved.savedAt).toLocaleDateString())}` : 'not saved on this device yet'}.</p>
     <div class="row">
       <button class="btn primary" id="dl-pack">${pack.length ? 'Update Florida pack' : 'Download Florida pack'}</button>
       ${pack.length ? '<button class="btn" id="clear-pack">Delete pack</button>' : ''}
