@@ -67,7 +67,9 @@ function authIn(over: Partial<AuthInput> = {}): AuthInput {
   };
 }
 
-const allReviewed = (): Record<string, HazardEntry> => Object.fromEntries(HAZARDS.map((h) => [h.id, { mitigations: [], custom: '', reviewed: true }]));
+/** Every hazard scored with the app's suggestion, as a pilot tapping "Use" on each would. */
+const allReviewed = (input: RiskInput = riskInput()): Record<string, HazardEntry> =>
+  Object.fromEntries(HAZARDS.map((h) => { const s = suggest(h.id, input); return [h.id, { severity: s.severity, likelihood: s.likelihood, mitigations: [], custom: '' }]; }));
 
 describe('risk matrix', () => {
   it('matches the scope doc table', () => {
@@ -154,10 +156,33 @@ describe('risk suggestions', () => {
   });
 });
 
+describe('blank start', () => {
+  it('starts with every score empty and no overall rating', () => {
+    const a = assess(riskInput(), {});
+    expect(a.hazards.every((h) => !h.scored && h.level === null)).toBe(true);
+    expect(a.overall).toBeNull();
+    expect(a.groups).toEqual({ air: null, ground: null, ops: null });
+    expect(a.approval).toBeNull();
+    expect(a.complete).toBe(false);
+    expect(a.missing[0]).toMatch(/Score 12 hazards/);
+  });
+
+  it('rates a group once all of its hazards are scored', () => {
+    const a = assess(riskInput(), { crewed: { severity: 4, likelihood: 1, mitigations: [], custom: '' }, 'mtr-sua-tfr': { severity: 1, likelihood: 1, mitigations: [], custom: '' } });
+    expect(a.groups.air).toBe('medium');
+    expect(a.groups.ops).toBeNull();
+    expect(a.overall).toBeNull();
+  });
+
+  it('blocks on an Extremely High hazard before the rest are scored', () => {
+    expect(assess(riskInput(), { people: { severity: 4, likelihood: 5, mitigations: [], custom: '' } }).blocked).toBe(true);
+  });
+});
+
 describe('residual risk and approval', () => {
   it('needs a mitigation to lower the risk, and never lets residual exceed the start', () => {
     const e = allReviewed();
-    e.wind = { severity: 2, likelihood: 5, resSeverity: 2, resLikelihood: 2, mitigations: [], custom: '', reviewed: true };
+    e.wind = { severity: 2, likelihood: 5, resSeverity: 2, resLikelihood: 2, mitigations: [], custom: '' };
     let a = assess(riskInput(), e);
     const w = a.hazards.find((h) => h.def.id === 'wind')!;
     expect(w.level).toBe('high');
@@ -167,20 +192,20 @@ describe('residual risk and approval', () => {
     a = assess(riskInput(), e);
     expect(a.complete).toBe(true);
 
-    e.night = { severity: 1, likelihood: 1, resSeverity: 4, resLikelihood: 5, mitigations: [], custom: '', reviewed: true };
+    e.night = { severity: 1, likelihood: 1, resSeverity: 4, resLikelihood: 5, mitigations: [], custom: '' };
     expect(assess(riskInput(), e).hazards.find((h) => h.def.id === 'night')!.resLevel).toBe('low');
   });
 
   it('requires an approver name for High and blocks Extremely High', () => {
     const e = allReviewed();
-    e.people = { severity: 3, likelihood: 3, mitigations: [], custom: '', reviewed: true };
+    e.people = { severity: 3, likelihood: 3, mitigations: [], custom: '' };
     let a = assess(riskInput(), e);
     expect(a.overall).toBe('high');
-    expect(a.approval.needsName).toBe(true);
+    expect(a.approval!.needsName).toBe(true);
     expect(a.complete).toBe(false);
     a = assess(riskInput(), e, 'J. Smith');
     expect(a.complete).toBe(true);
-    e.people = { severity: 4, likelihood: 5, mitigations: [], custom: '', reviewed: true };
+    e.people = { severity: 4, likelihood: 5, mitigations: [], custom: '' };
     a = assess(riskInput(), e, 'J. Smith');
     expect(a.blocked).toBe(true);
     expect(a.complete).toBe(false);
@@ -223,7 +248,7 @@ describe('pre-flight brief', () => {
     b.ackSig = briefSignature(c);
     r = readiness(b, buildBrief(b, c), c);
     expect(r.status).toBe('ready');
-    b.risk.wind = { severity: 2, likelihood: 3, mitigations: [], custom: '', reviewed: true };
+    b.risk.wind = { severity: 2, likelihood: 3, mitigations: [], custom: '' };
     c = ctxFor(b);
     r = readiness(b, buildBrief(b, c), c);
     expect(r.acksFresh).toBe(false);

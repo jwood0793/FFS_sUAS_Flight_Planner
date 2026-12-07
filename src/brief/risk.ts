@@ -14,9 +14,9 @@ import { nmToM, smToM, mToNm } from '../geo/units';
  * operational) with their own rating; the overall rating is the highest
  * residual level, and it sets who must accept the risk.
  *
- * The app suggests a starting score for each hazard from the plan and the
- * check results. Suggestions are only a starting point: the pilot confirms or
- * changes every one. Readings behind the suggestions are listed in
+ * Every score starts blank. The app shows a suggested score for each hazard,
+ * worked out from the plan and the check results, as a hint the pilot can
+ * apply with one tap; nothing is rated until the pilot picks the scores. Readings behind the suggestions are listed in
  * docs/brief-risk-interpretations.md for UAS program review.
  *
  * Pure: no DOM, no network.
@@ -384,7 +384,7 @@ export function suggest(id: string, i: RiskInput): Suggestion {
   throw new Error(`Unknown hazard ${id}`);
 }
 
-/** What the pilot has entered for one hazard. Blank scores mean "use the suggestion". */
+/** What the pilot has entered for one hazard. Scores start blank; the hazard counts once both are picked. */
 export interface HazardEntry {
   severity?: Severity;
   likelihood?: Likelihood;
@@ -392,24 +392,23 @@ export interface HazardEntry {
   custom: string;
   resSeverity?: Severity;
   resLikelihood?: Likelihood;
-  reviewed: boolean;
 }
 
-export const emptyEntry = (): HazardEntry => ({ mitigations: [], custom: '', reviewed: false });
+export const emptyEntry = (): HazardEntry => ({ mitigations: [], custom: '' });
 
 export interface ScoredHazard {
   def: HazardDef;
   suggestion: Suggestion;
-  severity: Severity;
-  likelihood: Likelihood;
-  level: Level;
-  resSeverity: Severity;
-  resLikelihood: Likelihood;
-  resLevel: Level;
-  /** Pilot changed the starting score from the suggestion. */
-  overridden: boolean;
+  /** Starting score; null until the pilot scores the hazard (fields start empty). */
+  severity: Severity | null;
+  likelihood: Likelihood | null;
+  level: Level | null;
+  resSeverity: Severity | null;
+  resLikelihood: Likelihood | null;
+  resLevel: Level | null;
+  /** The pilot has picked both a severity and a likelihood. */
+  scored: boolean;
   mitigations: string[];
-  reviewed: boolean;
   issues: string[];
 }
 
@@ -422,9 +421,11 @@ export interface Approval {
 
 export interface RiskAssessment {
   hazards: ScoredHazard[];
-  groups: Record<Group, Level>;
-  overall: Level;
-  approval: Approval;
+  /** Each group's highest residual level; null until every hazard in the group is scored. */
+  groups: Record<Group, Level | null>;
+  /** Highest residual level; null until all 12 hazards are scored. */
+  overall: Level | null;
+  approval: Approval | null;
   blocked: boolean;
   complete: boolean;
   missing: string[];
@@ -450,48 +451,39 @@ export function assess(input: RiskInput, entries: Record<string, HazardEntry>, a
   const hazards: ScoredHazard[] = HAZARDS.map((def) => {
     const s = suggest(def.id, input);
     const e = entries[def.id] ?? emptyEntry();
-    const severity = e.severity ?? s.severity;
-    const likelihood = e.likelihood ?? s.likelihood;
-    const level = riskLevel(severity, likelihood);
-    let resSeverity = e.resSeverity ?? severity;
-    let resLikelihood = e.resLikelihood ?? likelihood;
-    const issues: string[] = [];
-    // Mitigation can lower risk, never raise it above the starting score.
-    if (resSeverity > severity) resSeverity = severity;
-    if (resLikelihood > likelihood) resLikelihood = likelihood;
-    const resLevel = riskLevel(resSeverity, resLikelihood);
     const mitigations = [...e.mitigations, ...(e.custom.trim() ? [e.custom.trim()] : [])];
+    const issues: string[] = [];
+    if (e.severity == null || e.likelihood == null) {
+      return { def, suggestion: s, severity: null, likelihood: null, level: null, resSeverity: null, resLikelihood: null, resLevel: null, scored: false, mitigations, issues };
+    }
+    const severity = e.severity;
+    const likelihood = e.likelihood;
+    const level = riskLevel(severity, likelihood);
+    // Residual starts equal to the starting score. Mitigation can lower it, never raise it.
+    const resSeverity = Math.min(e.resSeverity ?? severity, severity) as Severity;
+    const resLikelihood = Math.min(e.resLikelihood ?? likelihood, likelihood) as Likelihood;
+    const resLevel = riskLevel(resSeverity, resLikelihood);
     if (LEVEL_RANK[resLevel] < LEVEL_RANK[level] && !mitigations.length) {
       issues.push('Residual risk is lower than the starting risk but no mitigation is listed.');
     }
-    if (s.needsInput && !e.reviewed) issues.push(s.needsInput);
-    return {
-      def,
-      suggestion: s,
-      severity,
-      likelihood,
-      level,
-      resSeverity,
-      resLikelihood,
-      resLevel,
-      overridden: e.severity != null || e.likelihood != null,
-      mitigations,
-      reviewed: e.reviewed,
-      issues,
-    };
+    return { def, suggestion: s, severity, likelihood, level, resSeverity, resLikelihood, resLevel, scored: true, mitigations, issues };
   });
-  const groupLevel = (g: Group) => highest(hazards.filter((h) => h.def.group === g).map((h) => h.resLevel));
+  const groupLevel = (g: Group): Level | null => {
+    const hs = hazards.filter((h) => h.def.group === g);
+    return hs.every((h) => h.scored) ? highest(hs.map((h) => h.resLevel as Level)) : null;
+  };
   const groups = { air: groupLevel('air'), ground: groupLevel('ground'), ops: groupLevel('ops') };
-  const overall = highest(Object.values(groups));
-  const approval = approvalFor(overall, input.mission);
+  const allScored = hazards.every((h) => h.scored);
+  const overall = allScored ? highest(hazards.map((h) => h.resLevel as Level)) : null;
+  const approval = overall ? approvalFor(overall, input.mission) : null;
   const missing: string[] = [];
-  const unreviewed = hazards.filter((h) => !h.reviewed);
-  if (unreviewed.length) missing.push(`Confirm ${unreviewed.length} hazard${unreviewed.length === 1 ? '' : 's'} (${unreviewed.map((h) => h.def.n).join(', ')})`);
+  const unscored = hazards.filter((h) => !h.scored);
+  if (unscored.length) missing.push(`Score ${unscored.length} hazard${unscored.length === 1 ? '' : 's'} (${unscored.map((h) => h.def.n).join(', ')})`);
   for (const h of hazards) {
     if (h.issues.some((x) => x.startsWith('Residual'))) missing.push(`Hazard ${h.def.n}: list the mitigation that lowers the risk`);
   }
   if (!input.ground) missing.push('Set what is under the area (ground risk)');
-  if (approval.needsName && !approver.trim()) missing.push(`Name the ${approval.who} who accepted the High risk`);
-  const blocked = overall === 'extreme';
-  return { hazards, groups, overall, approval, blocked, complete: !missing.length && !blocked, missing };
+  if (approval?.needsName && !approver.trim()) missing.push(`Name the ${approval.who} who accepted the High risk`);
+  const blocked = hazards.some((h) => h.resLevel === 'extreme');
+  return { hazards, groups, overall, approval, blocked, complete: allScored && !missing.length && !blocked, missing };
 }

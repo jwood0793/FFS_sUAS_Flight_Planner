@@ -374,7 +374,7 @@ export function readiness(b: BriefState, sections: BriefSection[], c: BriefConte
       ? 'No-go as planned. Fix the items marked No-go.'
       : status === 'todo'
         ? `${missing.length} item${missing.length === 1 ? '' : 's'} left before launch.`
-        : `Brief complete. Risk ${LEVEL_LABEL[c.risk.overall]}, accepted by ${c.risk.approval.who === 'RPIC' ? 'the RPIC' : b.approver || c.risk.approval.who}.`;
+        : `Brief complete. Risk ${LEVEL_LABEL[c.risk.overall!]}, accepted by ${c.risk.approval!.who === 'RPIC' ? 'the RPIC' : b.approver || c.risk.approval!.who}.`;
   return { status, headline, blockers, missing, acksFresh };
 }
 
@@ -417,11 +417,14 @@ export function briefText(x: BriefDocInput): string {
     L.push('');
   }
   L.push('RISK ASSESSMENT');
-  L.push(`  Overall: ${LEVEL_LABEL[c.risk.overall]} (${GROUP_LABEL.air} ${LEVEL_LABEL[c.risk.groups.air]}, ${GROUP_LABEL.ground} ${LEVEL_LABEL[c.risk.groups.ground]}, ${GROUP_LABEL.ops} ${LEVEL_LABEL[c.risk.groups.ops]})`);
-  L.push(`  Acceptance: ${c.risk.approval.text}${c.risk.approval.needsName ? ` Approved by: ${b.approver || '(not recorded)'}` : ''}`);
+  const lv = (l: typeof c.risk.overall) => (l ? LEVEL_LABEL[l] : 'not scored');
+  L.push(`  Overall: ${lv(c.risk.overall)} (${GROUP_LABEL.air} ${lv(c.risk.groups.air)}, ${GROUP_LABEL.ground} ${lv(c.risk.groups.ground)}, ${GROUP_LABEL.ops} ${lv(c.risk.groups.ops)})`);
+  if (c.risk.approval) L.push(`  Acceptance: ${c.risk.approval.text}${c.risk.approval.needsName ? ` Approved by: ${b.approver || '(not recorded)'}` : ''}`);
   for (const h of c.risk.hazards) {
     L.push(
-      `  ${h.def.n}. ${h.def.title} [${GROUP_LABEL[h.def.group]}]: ${SEVERITY_LABEL[h.severity]} x ${LIKELIHOOD_LABEL[h.likelihood]} = ${LEVEL_LABEL[h.level]} -> residual ${LEVEL_LABEL[h.resLevel]}${h.reviewed ? '' : ' (not confirmed)'}`,
+      h.scored
+        ? `  ${h.def.n}. ${h.def.title} [${GROUP_LABEL[h.def.group]}]: ${SEVERITY_LABEL[h.severity!]} x ${LIKELIHOOD_LABEL[h.likelihood!]} = ${LEVEL_LABEL[h.level!]} -> residual ${LEVEL_LABEL[h.resLevel!]}`
+        : `  ${h.def.n}. ${h.def.title} [${GROUP_LABEL[h.def.group]}]: not scored`,
     );
     if (h.mitigations.length) L.push(`      Mitigations: ${h.mitigations.join('; ')}`);
   }

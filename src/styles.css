@@ -174,3 +174,5 @@ table.matrix th:first-child { text-align: left; }
 ul.acks { padding-left: 18px; font-size: 15px; }
 ul.acks li { margin: 4px 0; }
 @media (max-width: 420px) { .groups { grid-template-columns: repeat(2, 1fr); } }
+details.suggest { margin: 8px 0; font-size: 14px; }
+details.suggest > summary { cursor: pointer; color: var(--brand-2); font-weight: 600; min-height: 32px; padding: 4px 0; }
