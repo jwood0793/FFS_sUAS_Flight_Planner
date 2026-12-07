@@ -398,13 +398,20 @@ async function loadSmoke(at: LonLat, signal?: AbortSignal): Promise<SmokeHour[]>
         outFields: 'idp_validtime,idp_validendtime,idp_issueddate',
         f: 'json',
       });
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const json = (await getJson(`${SMOKE_IMAGE_SERVER}/getSamples`, signal, { method: 'POST', body })) as any;
-      if (json?.error) throw new Error(json.error.message ?? 'smoke service error');
-      return json?.samples ?? [];
+      try {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const json = (await getJson(`${SMOKE_IMAGE_SERVER}/getSamples`, signal, { method: 'POST', body })) as any;
+        // A piece past the end of the forecast answers with an error; that is normal.
+        if (json?.error) throw new Error(json.error.message ?? 'smoke service error');
+        return { samples: json?.samples ?? [] };
+      } catch (e) {
+        if ((e as Error).name === 'AbortError') throw e;
+        return { samples: [], error: String((e as Error).message ?? e) };
+      }
     }),
   );
-  return parseSmokeSamples({ samples: parts.flat() });
+  if (parts.every((p) => p.error)) throw new Error(parts[0].error);
+  return parseSmokeSamples({ samples: parts.flatMap((p) => p.samples) });
 }
 
 const STATION_KEY = 'wx:stations';
