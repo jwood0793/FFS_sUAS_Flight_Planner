@@ -1,0 +1,19 @@
+name: probe-nasr
+on:
+  push:
+    branches: [claude/data-feeds]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          for d in 26_Nov_2026 29_Oct_2026; do
+            u="https://nfdc.faa.gov/webContent/28DaySub/extra/${d}_CSV.zip"
+            echo "== $u"; curl -sSL -o csv.zip -w "%{http_code} %{size_download}\n" "$u" || true
+            if unzip -l csv.zip >/dev/null 2>&1; then unzip -l csv.zip | grep -i mtr; unzip -o -q csv.zip 'MTR*' -d mtr || true; break; fi
+          done
+          ls -la mtr || true
+          for f in mtr/*.csv; do echo "=== $f $(wc -l < $f)"; head -4 "$f"; done
+          grep -i 'VR1006\|"1006"' mtr/*.csv | head -20
+          echo "== TFR"; curl -sS -o tfr.json -w "%{http_code} %{size_download}\n" "https://tfr.faa.gov/geoserver/TFR/ows?service=WFS&version=1.1.0&request=GetFeature&typeName=TFR:V_TFR_LOC&outputFormat=application/json&srsname=EPSG:4326"; head -c 400 tfr.json; echo
+          curl -sSI "https://tfr.faa.gov/geoserver/TFR/ows?service=WFS&version=1.1.0&request=GetCapabilities" -H "Origin: https://jwood0793.github.io" | head -20
