@@ -287,7 +287,7 @@ export function buildBrief(b: BriefState, c: BriefContext): BriefSection[] {
       placeholder: 'e.g. UAS stays west of CR 12 below 300 ft; lands when Helo 2FS calls inbound',
     }),
   ];
-  if (emergency && (present || tfrOver)) {
+  if ((cr?.emergency ?? emergency) && (present || tfrOver)) {
     crewedItems.push({
       ...boolItem(b, 'ftaClearance', 'Clearance from aerial supervision (ATGS, ASM or HLCO) before launch', 'ftaClearance'),
       detail: tfrOver ? 'Inside the TFR, clearance from the controlling aircraft is required.' : 'Fire Traffic Area protocol: contact, clearance, comply. Stay on the ground until cleared.',

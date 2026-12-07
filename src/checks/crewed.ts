@@ -45,6 +45,8 @@ export interface CrewedState {
   otherUas: '' | 'no' | 'yes';
   /** Helicopter work areas: dip sites, helispots, bucket drops, helibase. */
   helo: HeloPin[];
+  /** Aerial ignition is a burnout on a wildfire (an emergency), not a prescribed burn. */
+  burnout: boolean;
 }
 
 export const DEFAULT_CREWED: CrewedState = {
@@ -54,6 +56,7 @@ export const DEFAULT_CREWED: CrewedState = {
   adsbIn: '',
   otherUas: '',
   helo: [],
+  burnout: false,
 };
 
 export const ON_SCENE_LABEL: Record<Exclude<CrewedOnScene, ''>, string> = {
@@ -104,6 +107,8 @@ export interface CrewedReport extends CheckResult {
   helo: HeloDistance[];
   /** Crewed aircraft reported working the area. */
   present: boolean;
+  /** Treated as an active emergency: emergency response, or aerial ignition for a wildfire burnout. */
+  emergency: boolean;
   usesCow: boolean;
 }
 
@@ -126,9 +131,14 @@ export function liveTrafficLink(center: LonLat): { href: string; label: string }
   };
 }
 
+/** Emergency response, or aerial ignition flagged as a burnout on a wildfire (James, Dec 7 2026). */
+export function isEmergency(mission: Mission, s: Pick<CrewedState, 'burnout'>): boolean {
+  return mission === 'emergency' || (mission === 'ignition' && !!s.burnout);
+}
+
 export function checkCrewed(i: CrewedInput): CrewedReport {
   const s = i.state;
-  const emergency = i.mission === 'emergency';
+  const emergency = isEmergency(i.mission, s);
   const present = s.onScene === 'fixed' || s.onScene === 'rotor' || s.onScene === 'both';
   const fixed = s.onScene === 'fixed' || s.onScene === 'both';
   const rotor = s.onScene === 'rotor' || s.onScene === 'both';
@@ -155,7 +165,10 @@ export function checkCrewed(i: CrewedInput): CrewedReport {
     findings.push({
       status: 'stop',
       text: `${ON_SCENE_LABEL[s.onScene]} working the area. Outside an active emergency, UAS may not fly alongside crewed aircraft (POL V.1.g).`,
-      detail: 'Wait until they leave, or move the flight well away from where they work. Prescribed burns and training count as non-emergency.',
+      detail:
+        i.mission === 'ignition'
+          ? 'Prescribed burns count as non-emergency. If this is a burnout on a wildfire, set "Burnout on a wildfire" on the Area tab. Otherwise wait until they leave, or move well away from where they work.'
+          : 'Wait until they leave, or move the flight well away from where they work. Training counts as non-emergency.',
     });
   } else {
     if (fixed) {
@@ -299,6 +312,7 @@ export function checkCrewed(i: CrewedInput): CrewedReport {
     dataNote: 'Based on what the crew reports about aircraft on scene and the Helo pins. Air tankers, helicopters and ag aircraft are not in FAA data.',
     helo,
     present,
+    emergency,
     usesCow,
   };
 }

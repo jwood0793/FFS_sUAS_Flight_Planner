@@ -196,6 +196,7 @@ function renderArea() {
       ${select('c-decon', 'Airspace deconflicted by IC or designee', plan.crewed.deconflicted ? 'yes' : 'no', [['no', 'No'], ['yes', 'Yes']])}
       ${select('c-sep', 'Separation plan', plan.crewed.separation, [['', 'Not agreed yet'], ...(Object.entries(SEPARATION_LABEL) as [string, string][])])}
       ${select('c-adsb', 'ADS-B In', plan.crewed.adsbIn, [['', 'Not set'], ...(Object.entries(ADSB_LABEL) as [string, string][])])}
+      ${plan.mission === 'ignition' ? select('c-burnout', 'Ignition type', plan.crewed.burnout ? 'yes' : 'no', [['no', 'Prescribed burn'], ['yes', 'Burnout on a wildfire']]) : ''}
       ${select('c-uas', 'Another UAS flying nearby', plan.crewed.otherUas, [['', 'Not asked yet'], ['no', 'No'], ['yes', 'Yes']])}
     </div>
     <p class="hint">${plan.crewed.helo.length ? `${plan.crewed.helo.length} Helo pin${plan.crewed.helo.length === 1 ? '' : 's'} on the map.` : 'Use Helo pin above to mark where helicopters work.'} Ask Dispatch, the IC or Air Ops what is flying before you launch.</p>
@@ -276,7 +277,7 @@ function renderArea() {
       renderChecks();
       if (rerender) renderArea();
     });
-  onMission('#mission', (v) => (plan.mission = v as Plan['mission']));
+  onMission('#mission', (v) => (plan.mission = v as Plan['mission']), true);
   onMission('#los', (v) => (plan.los = v as Plan['los']));
   onMission('#light', (v) => (plan.light = v as Plan['light']));
   onMission('#near', (v) => (plan.nearStructure = v as Plan['nearStructure']));
@@ -311,6 +312,7 @@ function renderArea() {
   onMission('#c-decon', (v) => (plan.crewed.deconflicted = v === 'yes'));
   onMission('#c-sep', (v) => (plan.crewed.separation = v as Plan['crewed']['separation']));
   onMission('#c-adsb', (v) => (plan.crewed.adsbIn = v as Plan['crewed']['adsbIn']));
+  document.getElementById('c-burnout') && onMission('#c-burnout', (v) => (plan.crewed.burnout = v === 'yes'));
   onMission('#c-uas', (v) => (plan.crewed.otherUas = v as Plan['crewed']['otherUas']));
   $('#run').addEventListener('click', run);
   $('#kml').addEventListener('click', exportKml);

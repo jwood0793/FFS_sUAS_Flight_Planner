@@ -51,6 +51,16 @@ describe('crewed aircraft coordination', () => {
     }
   });
 
+  it('treats a wildfire burnout as an emergency, but not a prescribed burn', () => {
+    const rx = run({ onScene: 'fixed', deconflicted: true, separation: 'altitude' }, { mission: 'ignition' });
+    expect(rx.status).toBe('stop');
+    expect(rx.emergency).toBe(false);
+    const burnout = run({ onScene: 'fixed', deconflicted: true, separation: 'altitude', burnout: true }, { mission: 'ignition' });
+    expect(burnout.emergency).toBe(true);
+    expect(burnout.status).toBe('caution');
+    expect(texts(burnout).some((t) => /^clear: Fixed-wing/.test(t))).toBe(true);
+  });
+
   it('on an emergency, fixed-wing needs an enforced TFR or IC deconfliction (POL V.1.h)', () => {
     expect(run({ onScene: 'fixed', separation: 'altitude' }, { mission: 'emergency' }).status).toBe('stop');
     const decon = run({ onScene: 'fixed', deconflicted: true, separation: 'altitude' }, { mission: 'emergency' });
