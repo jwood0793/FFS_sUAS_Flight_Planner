@@ -1,0 +1,301 @@
+import { describe, expect, it } from 'vitest';
+import * as turf from '@turf/turf';
+import type { Feature, Point } from 'geojson';
+import { HAZARDS, assess, riskLevel, suggest, approvalFor, type RiskInput, type HazardEntry } from '../src/brief/risk';
+import { buildBrief, readiness, briefSignature, briefText, DEFAULT_BRIEF, type BriefContext, type BriefState } from '../src/brief/brief';
+import { checkAuthorization, type AuthInput } from '../src/checks/authorization';
+import type { AirspaceReport } from '../src/checks';
+import type { Airport } from '../src/checks/airports';
+import type { CheckResult, Status } from '../src/checks/types';
+import type { WeatherReport } from '../src/checks/weather';
+import { flightGeography, grow, type LonLat } from '../src/geo/shapes';
+import { PROVISIONS } from '../src/rules/provisions';
+import { toKml } from '../src/geo/kml';
+
+const SITE: LonLat = [-84.5, 30.3];
+const NOW = new Date('2026-12-07T15:00:00');
+const flight = flightGeography({ kind: 'circle', center: SITE, radiusM: 400 });
+const buffered = grow(flight, 150);
+
+const chk = (id: string, status: Status, extra: Partial<CheckResult> = {}): CheckResult => ({ id, title: id, status, summary: `${id} ${status}`, findings: [], rules: [], ...extra });
+
+function airport(ident: string, at: LonLat, type = 'AD'): Airport {
+  return { ident, name: ident, type, typeText: type === 'HP' ? 'Heliport' : 'Airport', publicUse: true, instrument: false, towered: false, military: false, closed: false, point: turf.point(at) as Feature<Point> };
+}
+
+function report(over: Partial<Record<string, Status>> = {}, airports: Airport[] = []): AirspaceReport {
+  const ids = ['tfr', 'sua', 'class', 'uasfm', 'standoff', 'mtr', 'deconfliction', 'obstacles'];
+  return {
+    overall: 'clear',
+    facts: { controlled: { flight: [], buffer: [] }, uasfmMinFt: null, tfr: 'clear', regulatorySua: 'clear', coaStandoff: 'clear' },
+    checks: ids.map((id) => chk(id, over[id] ?? 'clear')),
+    corridors: [],
+    rings: [],
+    airports,
+  };
+}
+
+function weather(over: Partial<Record<string, Status>> = {}): WeatherReport {
+  const ids = ['daylight', 'wind-surface', 'wind-aloft', 'density', 'visibility', 'precip', 'smoke'];
+  return { overall: 'clear', checks: ids.map((id) => chk(id, over[id] ?? 'clear')), sun: {} as never, light: {} as never };
+}
+
+function riskInput(over: Partial<RiskInput> = {}): RiskInput {
+  return {
+    altitudeFt: 300,
+    los: 'VLOS',
+    light: 'day',
+    mission: 'routine',
+    pilot: 'uasp',
+    nearStructure: 'none',
+    ground: 'remote',
+    flight,
+    buffered,
+    center: SITE,
+    lrz: [SITE],
+    deconflictNm: 5,
+    report: report(),
+    weather: weather(),
+    ...over,
+  };
+}
+
+function authIn(over: Partial<AuthInput> = {}): AuthInput {
+  return {
+    altitudeFt: 300, los: 'VLOS', light: 'day', mission: 'routine', nearStructure: 'none', pilot: 'uasp', supervisor: '', hasVO: false,
+    flightStart: new Date(NOW.getTime() + 48 * 36e5), notamNumber: '', choice: 'auto', notam: { center: SITE, radiusM: 400 }, now: NOW, ...over,
+  };
+}
+
+const allReviewed = (): Record<string, HazardEntry> => Object.fromEntries(HAZARDS.map((h) => [h.id, { mitigations: [], custom: '', reviewed: true }]));
+
+describe('risk matrix', () => {
+  it('matches the scope doc table', () => {
+    const table: Record<number, string[]> = {
+      5: ['medium', 'high', 'extreme', 'extreme'],
+      4: ['low', 'medium', 'high', 'extreme'],
+      3: ['low', 'medium', 'high', 'high'],
+      2: ['low', 'low', 'medium', 'high'],
+      1: ['low', 'low', 'low', 'medium'],
+    };
+    for (const l of [1, 2, 3, 4, 5] as const) for (const s of [1, 2, 3, 4] as const) expect(riskLevel(s, l)).toBe(table[l][s - 1]);
+  });
+
+  it('sets who accepts each level', () => {
+    expect(approvalFor('low', 'routine').who).toBe('RPIC');
+    expect(approvalFor('medium', 'routine').text).toMatch(/briefed/);
+    expect(approvalFor('high', 'routine').who).toBe('UAS Operations Manager');
+    expect(approvalFor('high', 'ignition').who).toMatch(/Burn Boss/);
+    expect(approvalFor('high', 'emergency').who).toMatch(/Incident Commander/);
+    expect(approvalFor('extreme', 'routine').text).toMatch(/No-go/);
+  });
+
+  it('has 12 hazards in the SORA groups from the scope doc', () => {
+    expect(HAZARDS.map((h) => h.n)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+    const g = (grp: string) => HAZARDS.filter((h) => h.group === grp).map((h) => h.n);
+    expect(g('air')).toEqual([1, 2]);
+    expect(g('ground')).toEqual([6, 7, 12]);
+    expect(g('ops')).toEqual([3, 4, 5, 8, 9, 10, 11]);
+  });
+
+  it('points every hazard at rules that exist', () => {
+    for (const h of HAZARDS) for (const r of h.rules) expect(PROVISIONS[r], `${h.id} -> ${r}`).toBeDefined();
+  });
+});
+
+describe('risk suggestions', () => {
+  it('rates a quiet routine VLOS day flight Medium overall (crewed aircraft is catastrophic even when improbable)', () => {
+    const a = assess(riskInput(), allReviewed());
+    expect(a.hazards.find((h) => h.def.id === 'crewed')!.level).toBe('medium');
+    expect(a.hazards.find((h) => h.def.id === 'mtr-sua-tfr')!.suggestion.na).toBe(true);
+    expect(a.groups).toEqual({ air: 'medium', ground: 'low', ops: 'low' });
+    expect(a.overall).toBe('medium');
+    expect(a.complete).toBe(true);
+  });
+
+  it('raises crewed-aircraft likelihood for an airport within 1 SM and controlled airspace', () => {
+    const near = airport('X01', turf.destination(SITE, 1.0, 90, { units: 'kilometers' }).geometry.coordinates as LonLat);
+    const r = report({}, [near]);
+    expect(suggest('crewed', riskInput({ report: r })).likelihood).toBe(3);
+    r.facts.controlled = { flight: ['D'], buffer: [] };
+    const s = suggest('crewed', riskInput({ report: r }));
+    expect(s.likelihood).toBe(4);
+    expect(riskLevel(s.severity, s.likelihood)).toBe('extreme');
+  });
+
+  it('treats a TFR stop as Probable and missing data as Occasional', () => {
+    expect(suggest('mtr-sua-tfr', riskInput({ report: report({ tfr: 'stop' }) })).likelihood).toBe(4);
+    expect(suggest('mtr-sua-tfr', riskInput({ report: report({ mtr: 'unknown' }) })).likelihood).toBe(3);
+    expect(suggest('obstacles', riskInput({ report: report({ obstacles: 'unknown' }) })).likelihood).toBe(3);
+  });
+
+  it('maps weather results onto wind and visibility hazards', () => {
+    expect(suggest('wind', riskInput({ weather: weather({ 'wind-aloft': 'stop' }) })).likelihood).toBe(5);
+    expect(suggest('wind', riskInput({ weather: weather({ 'wind-surface': 'caution' }) })).likelihood).toBe(3);
+    expect(suggest('wind', riskInput({ weather: null })).likelihood).toBe(3);
+    expect(suggest('visibility', riskInput({ mission: 'ignition' })).likelihood).toBe(3);
+  });
+
+  it('scores complexity, link loss and fire from the mission', () => {
+    expect(suggest('complexity', riskInput({ los: 'BVLOS', light: 'night', pilot: 'trainee' })).likelihood).toBe(4);
+    const far = flightGeography({ kind: 'corridor', waypoints: [SITE, turf.destination(SITE, 3, 0, { units: 'kilometers' }).geometry.coordinates as LonLat], widthM: 100 });
+    const link = suggest('link', riskInput({ los: 'BVLOS', flight: far, buffered: grow(far, 100) }));
+    expect(link.likelihood).toBe(4);
+    expect(link.severity).toBe(3);
+    expect(suggest('fire', riskInput({ mission: 'ignition' }))).toMatchObject({ severity: 4, likelihood: 3 });
+    expect(suggest('fire', riskInput()).na).toBe(true);
+  });
+
+  it('asks for the ground type before calling the assessment complete', () => {
+    const a = assess(riskInput({ ground: '' }), allReviewed());
+    expect(a.complete).toBe(false);
+    expect(a.missing.join(' ')).toMatch(/under the area/);
+    expect(suggest('people', riskInput({ ground: 'populated' })).likelihood).toBe(4);
+  });
+});
+
+describe('residual risk and approval', () => {
+  it('needs a mitigation to lower the risk, and never lets residual exceed the start', () => {
+    const e = allReviewed();
+    e.wind = { severity: 2, likelihood: 5, resSeverity: 2, resLikelihood: 2, mitigations: [], custom: '', reviewed: true };
+    let a = assess(riskInput(), e);
+    const w = a.hazards.find((h) => h.def.id === 'wind')!;
+    expect(w.level).toBe('high');
+    expect(w.resLevel).toBe('low');
+    expect(a.complete).toBe(false);
+    e.wind.mitigations = ['Lower the altitude'];
+    a = assess(riskInput(), e);
+    expect(a.complete).toBe(true);
+
+    e.night = { severity: 1, likelihood: 1, resSeverity: 4, resLikelihood: 5, mitigations: [], custom: '', reviewed: true };
+    expect(assess(riskInput(), e).hazards.find((h) => h.def.id === 'night')!.resLevel).toBe('low');
+  });
+
+  it('requires an approver name for High and blocks Extremely High', () => {
+    const e = allReviewed();
+    e.people = { severity: 3, likelihood: 3, mitigations: [], custom: '', reviewed: true };
+    let a = assess(riskInput(), e);
+    expect(a.overall).toBe('high');
+    expect(a.approval.needsName).toBe(true);
+    expect(a.complete).toBe(false);
+    a = assess(riskInput(), e, 'J. Smith');
+    expect(a.complete).toBe(true);
+    e.people = { severity: 4, likelihood: 5, mitigations: [], custom: '', reviewed: true };
+    a = assess(riskInput(), e, 'J. Smith');
+    expect(a.blocked).toBe(true);
+    expect(a.complete).toBe(false);
+  });
+});
+
+function ctxFor(b: BriefState, over: { auth?: Partial<AuthInput>; risk?: Partial<RiskInput> } = {}): BriefContext {
+  const ri = riskInput(over.risk);
+  const auth = checkAuthorization(authIn({ los: ri.los, light: ri.light, mission: ri.mission, hasVO: ri.los !== 'VLOS', ...over.auth }), ri.report!.facts);
+  return {
+    mission: ri.mission, los: ri.los, light: ri.light, pilot: ri.pilot, supervisor: '', hasVO: ri.los !== 'VLOS', altitudeFt: ri.altitudeFt, lrzCount: 1,
+    aircraftName: 'Skydio X10', auth, report: ri.report!, weather: ri.weather, risk: assess(ri, b.risk, b.approver), ranAt: NOW.toISOString(), shapeKey: 'a',
+  };
+}
+
+function filled(): BriefState {
+  const b: BriefState = structuredClone(DEFAULT_BRIEF);
+  for (const k of Object.keys(b) as (keyof BriefState)[]) {
+    if (typeof b[k] === 'boolean') (b as unknown as Record<string, boolean>)[k] = true;
+  }
+  Object.assign(b, { rpic: 'A. Pilot', uasNumber: '12', objective: 'Map unit', roles: 'RPIC flies', frequencies: 'Tac 2', lowLevel: 'none', traffic: 'none', landowner: 'ffs', ground: 'remote', risk: allReviewed() });
+  return b;
+}
+
+describe('pre-flight brief', () => {
+  it('follows the OG section 1 order and ends with the landowner reminder', () => {
+    const b = filled();
+    const s = buildBrief(b, ctxFor(b));
+    expect(s.map((x) => x.id)).toEqual(['big3', 'mission', 'comms', 'safety', 'cow28', 'land']);
+    expect(s[0].items[0].label).toMatch(/COA/);
+  });
+
+  it('is ready once everything is done and the crew acknowledges, and goes stale when the risk changes', () => {
+    const b = filled();
+    let c = ctxFor(b);
+    let r = readiness(b, buildBrief(b, c), c);
+    expect(r.status).toBe('todo');
+    expect(r.missing).toEqual(['Crew acknowledgment: at least the RPIC']);
+    b.acks = [{ name: 'A. Pilot', role: 'RPIC', at: NOW.toISOString() }];
+    b.ackSig = briefSignature(c);
+    r = readiness(b, buildBrief(b, c), c);
+    expect(r.status).toBe('ready');
+    b.risk.wind = { severity: 2, likelihood: 3, mitigations: [], custom: '', reviewed: true };
+    c = ctxFor(b);
+    r = readiness(b, buildBrief(b, c), c);
+    expect(r.acksFresh).toBe(false);
+    expect(r.status).toBe('todo');
+  });
+
+  it('makes the CoW 28 checklist required only under the CoW, and optional on emergencies', () => {
+    const b = filled();
+    b.lowLevel = '';
+    const coa = buildBrief(b, ctxFor(b)).find((x) => x.id === 'cow28')!;
+    expect(coa.items[0].optional).toBe(true);
+    const cowCtx = ctxFor(b, { risk: { los: 'BVLOS', altitudeFt: 200 }, auth: { altitudeFt: 200 } });
+    expect(cowCtx.auth.path).toBe('cow');
+    const cow = buildBrief(b, cowCtx).find((x) => x.id === 'cow28')!;
+    expect(cow.items[0].optional).toBe(false);
+    expect(cow.items[0].status).toBe('todo');
+    const em = buildBrief(b, ctxFor(b, { risk: { los: 'BVLOS', altitudeFt: 200, mission: 'emergency' }, auth: { altitudeFt: 200 } })).find((x) => x.id === 'cow28')!;
+    expect(em.items[0].optional).toBe(true);
+  });
+
+  it('adds ignition items and stops when the Burn Boss is the RPIC', () => {
+    const b = filled();
+    b.burnBoss = 'a. pilot';
+    const c = ctxFor(b, { risk: { mission: 'ignition', los: 'VLOS' }, auth: { hasVO: true } });
+    const s = buildBrief(b, c);
+    const ign = s.find((x) => x.id === 'ignition')!;
+    expect(ign.items[0].status).toBe('stop');
+    expect(readiness(b, s, c).status).toBe('stop');
+  });
+
+  it('skips the landowner form on emergencies', () => {
+    const b = filled();
+    b.landowner = '';
+    const s = buildBrief(b, ctxFor(b, { risk: { mission: 'emergency' } }));
+    expect(s.find((x) => x.id === 'land')!.items[0].status).toBe('na');
+  });
+
+  it('writes a text record with every hazard, the acceptance and the crew', () => {
+    const b = filled();
+    const c = ctxFor(b);
+    b.acks = [{ name: 'A. Pilot', role: 'RPIC', at: NOW.toISOString() }];
+    b.ackSig = briefSignature(c);
+    const sections = buildBrief(b, c);
+    const text = briefText({ planName: 'Unit 4', b, c, sections, ready: readiness(b, sections, c), now: NOW });
+    expect(text).toMatch(/PRE-FLIGHT BRIEF: Unit 4/);
+    for (const h of HAZARDS) expect(text).toContain(`${h.n}. ${h.title}`);
+    expect(text).toMatch(/Acceptance: The RPIC accepts the risk, with the mitigations briefed/);
+    expect(text).toMatch(/A\. Pilot \(RPIC\)/);
+  });
+
+  it('points every section at rules that exist', () => {
+    const b = filled();
+    const s = buildBrief(b, ctxFor(b, { risk: { mission: 'ignition' }, auth: { hasVO: true } }));
+    for (const x of s) for (const r of x.rules) expect(PROVISIONS[r], `${x.id} -> ${r}`).toBeDefined();
+  });
+});
+
+describe('KML route', () => {
+  it('adds the route centerline and waypoints for a route corridor', () => {
+    const wps: LonLat[] = [SITE, [-84.49, 30.31]];
+    const kml = toKml({ name: 'r', flightGeography: flight, buffered, lrz: [], altitudeFt: 200, route: wps });
+    expect(kml).toContain('<name>Route centerline</name>');
+    expect(kml).toContain('<name>WP 2</name>');
+  });
+});
+
+describe('brief blockers from the checks', () => {
+  it('stops on a crew or airspace stop even when the path itself is fine', () => {
+    const b = filled();
+    const c = ctxFor(b, { risk: { light: 'night', report: report({ tfr: 'stop' }) }, auth: { hasVO: false } });
+    const s = buildBrief(b, c);
+    expect(s[0].items[0].status).toBe('stop');
+    expect(s.find((x) => x.id === 'safety')!.items.find((i) => i.id === 'deconflicted')!.status).toBe('stop');
+  });
+});

@@ -15,6 +15,8 @@ import { downloadPack, packSummary, clearPack } from './data/store';
 import { DATASETS } from './data/sources';
 import { effectiveEnd } from './data/arcgis';
 import type { CheckResult } from './checks/types';
+import { briefModel, renderBriefTab, readyChip, type BriefModel } from './ui/briefView';
+import { briefText, briefHtml } from './brief/brief';
 
 const STORE_KEY = 'ffs-plan-v1';
 
@@ -23,7 +25,12 @@ function loadPlan(): Plan {
     const raw = localStorage.getItem(STORE_KEY);
     if (raw) {
       const saved = JSON.parse(raw);
-      return { ...structuredClone(DEFAULT_PLAN), ...saved, aircraft: { ...DEFAULT_PLAN.aircraft, ...(saved.aircraft ?? {}) } };
+      return {
+        ...structuredClone(DEFAULT_PLAN),
+        ...saved,
+        aircraft: { ...DEFAULT_PLAN.aircraft, ...(saved.aircraft ?? {}) },
+        brief: { ...structuredClone(DEFAULT_PLAN.brief), ...(saved.brief ?? {}) },
+      };
     }
   } catch {
     /* storage unavailable */
@@ -54,8 +61,9 @@ const mapView = new MapView($('#map'));
 // ---------- Tabs ----------
 function showTab(name: string) {
   document.querySelectorAll<HTMLButtonElement>('.tabs button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === name)));
-  for (const t of ['area', 'checks', 'data']) $(`#tab-${t}`).classList.toggle('hidden', t !== name);
+  for (const t of ['area', 'checks', 'brief', 'data']) $(`#tab-${t}`).classList.toggle('hidden', t !== name);
   if (name === 'data') renderData();
+  if (name === 'brief') renderBrief();
 }
 document.querySelectorAll<HTMLButtonElement>('.tabs button').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab!)));
 
@@ -368,6 +376,7 @@ async function run() {
 }
 
 function renderChecks() {
+  renderBrief();
   const chip = $('#overall-chip');
   if (!result) {
     chip.classList.add('hidden');
@@ -417,6 +426,50 @@ function renderChecks() {
       mapView.highlight(f.shape);
     }),
   );
+}
+
+// ---------- Brief tab (scope section D) ----------
+function currentBrief(): BriefModel | null {
+  if (!geo || !result) return null;
+  return briefModel(plan, geo, result, checkAuthorization(authInput(plan, geo), result.report.facts), weatherReport());
+}
+
+function renderBrief() {
+  const model = currentBrief();
+  const chip = $('#brief-chip');
+  if (model) {
+    const [cls, word] = readyChip(model.ready);
+    chip.className = `chip ${cls}`;
+    chip.textContent = word;
+  } else chip.className = 'chip hidden';
+  if ($('#tab-brief').classList.contains('hidden')) return;
+  renderBriefTab($('#tab-brief'), { plan, model, save: savePlan, rerender: renderBrief, bindWhy, exportKml, exportBrief });
+}
+
+async function exportBrief(kind: 'html' | 'share') {
+  const model = currentBrief();
+  if (!model) return;
+  const doc = { planName: plan.name, b: plan.brief, c: model.ctx, sections: model.sections, ready: model.ready, now: new Date() };
+  const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '');
+  if (kind === 'html') {
+    download(`ffs-preflight-brief-${stamp}.html`, briefHtml(doc), 'text/html');
+    return;
+  }
+  const text = briefText(doc);
+  try {
+    if (navigator.share) {
+      await navigator.share({ title: 'FFS sUAS pre-flight brief', text });
+      return;
+    }
+  } catch (e) {
+    if ((e as Error).name === 'AbortError') return;
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    window.alert('Brief copied. Paste it into a text, email or the flight log.');
+  } catch {
+    download(`ffs-preflight-brief-${stamp}.txt`, text, 'text/plain');
+  }
 }
 
 function weatherReport(): WeatherReport | null {
@@ -507,6 +560,7 @@ function exportKml() {
     buffered: geo.buffered,
     notamCircle: geo.notam,
     lrz: plan.lrz,
+    route: plan.shape?.kind === 'corridor' ? plan.shape.waypoints : undefined,
     altitudeFt: plan.altitudeFt,
     description: `Max ${plan.altitudeFt} ft AGL. Buffer ${Math.round(mToFt(geo.buffer.totalM))} ft. NOTAM radius ${fmtNm(geo.notam.radiusM)}.`,
   });
