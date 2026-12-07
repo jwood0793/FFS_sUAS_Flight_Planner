@@ -7,6 +7,7 @@ import {
   GROUND_LABEL, GROUP_LABEL, LEVEL_LABEL, SEVERITY_LABEL, LIKELIHOOD_LABEL, assess, riskLevel,
   type GroundType, type Group, type Level, type Likelihood, type RiskAssessment, type ScoredHazard, type Severity,
 } from '../brief/risk';
+import type { FreqPlan } from '../checks/frequencies';
 import { fmtPop, popBand, type PopStats, type PopulationReport } from '../checks/population';
 import { buildBrief, briefSignature, clearSection, clearHazards, clearRisk, hazardEntry, readiness, DEFAULT_BRIEF, type BriefContext, type BriefItem, type BriefSection, type BriefState, type Readiness } from '../brief/brief';
 
@@ -33,6 +34,7 @@ export function briefModel(
   auth: AuthReport,
   weather: WeatherReport | null,
   pop: PopulationInput = { report: null, note: 'Census population data not loaded.' },
+  freq: FreqPlan | null = null,
 ): BriefModel {
   const light = effectiveLight(plan, geo);
   const crewed = crewedReport(plan, geo, auth.path, result.report.facts.tfr);
@@ -77,6 +79,7 @@ export function briefModel(
     shapeKey: JSON.stringify([plan.shape, plan.lrz.map((l) => l.at), plan.crewed.helo.map((h) => h.at)]),
     crewed,
     onScene: plan.crewed.onScene,
+    freq,
   };
   const sections = buildBrief(plan.brief, ctx);
   return { ctx, sections, ready: readiness(plan.brief, sections, ctx), population: pop.report, populationNote: pop.note, corridor: plan.shape?.kind === 'corridor' };

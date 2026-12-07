@@ -5,6 +5,7 @@ import { DATASETS, FLORIDA_BBOX, type ArcgisDataset, type DatasetId } from './so
 import { queryBbox, fetchEffectiveDates, type Bbox } from './arcgis';
 import { loadTfrs, type TfrSnapshot } from './tfr';
 import { loadPopulation, clearPopulation } from './population';
+import { loadFrequencies, clearFrequencies } from './freq';
 
 /**
  * Data loading with an offline fallback.
@@ -145,6 +146,9 @@ export async function downloadPack(
   onProgress('Census population: downloading');
   const pop = await loadPopulation(signal, true);
   onProgress(pop.source === 'live' ? 'Census population: saved' : `Census population: not updated (${pop.error ?? 'unavailable'})`);
+  onProgress('Radio frequencies: downloading');
+  const fq = await loadFrequencies(signal, true);
+  onProgress(fq.source === 'live' ? 'Radio frequencies: saved' : `Radio frequencies: not updated (${fq.error ?? 'unavailable'})`);
   onProgress('TFRs: downloading');
   await loadTfrs(signal);
   onProgress('Offline pack saved');
@@ -161,6 +165,7 @@ export async function packSummary(): Promise<{ id: DatasetId; title: string; cou
 
 export async function clearPack(): Promise<void> {
   await clearPopulation();
+  await clearFrequencies();
   try {
     for (const k of await keys()) if (String(k).startsWith('pack:') || String(k).startsWith('tfr:')) await del(k);
   } catch {

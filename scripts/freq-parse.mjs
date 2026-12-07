@@ -91,7 +91,10 @@ export function buildFrequencies({ frq, awos = [] }, box = FREQ_COVERAGE) {
       continue;
     }
     if (!SITE_KINDS.has(kind)) continue;
-    if (!use || DROP_USE.test(use)) continue;
+    // Center frequencies reach an airport through a remote site (RCAG); the
+    // use column then holds the site's name ("LAKE CITY RCAG").
+    const viaRcag = ftype === 'RCAG';
+    if (!viaRcag && (!use || DROP_USE.test(use))) continue;
     const id = r.SERVICED_FACILITY;
     const s = sites.get(id) ?? { id, name: title(r.SERVICED_FAC_NAME), kind, lat, lon, twr: '', hrs: '', f: [] };
     if (r.FACILITY === id) {
@@ -102,12 +105,10 @@ export function buildFrequencies({ frq, awos = [] }, box = FREQ_COVERAGE) {
     const own = r.FACILITY === id;
     const tc = String(r.TOWER_OR_COMM_CALL ?? '').trim();
     const ac = String(r.PRIMARY_APPROACH_RADIO_CALL ?? '').trim();
-    // Center frequencies reach an airport through a remote site (RCAG): name
-    // the ARTCC as the provider and the site in the remark.
-    const viaRcag = ftype === 'RCAG';
+    // For center rows, name the ARTCC as the provider and the site in the remark.
     const row = [
       f,
-      use,
+      viaRcag ? 'CENTER' : use,
       own ? tc || ac : viaRcag ? '' : ac || tc,
       String(r.SECTORIZATION ?? '').trim(),
       own ? '' : viaRcag ? String(r.ARTCC_OR_FSS_ID ?? '').trim() : String(r.FACILITY ?? '').trim(),

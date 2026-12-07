@@ -625,6 +625,13 @@ const list: Provision[] = [
     text: 'Type 3 and 4 aircraft are generally agency operated and perform situational awareness, mapping and aerial ignition missions on or near the fireline. They do not carry Mode C transponders or ADS-B Out equipment, and none have Automated Flight Following.',
   },
   {
+    id: 'NWCG-AirGuard',
+    doc: 'NWCG',
+    ref: 'National Interagency Aviation Frequency Guide',
+    title: 'Air Guard and flight following frequencies',
+    text: 'Air Guard, 168.6250 MHz with a 110.9 Hz transmit tone, is a national interagency frequency for emergency air-to-air and ground-to-air contact and for initial call, recall and redirection of aircraft when no other frequency is available. Dispatch centers and assigned aircraft monitor it. National Flight Following, 168.6500 MHz with tone 110.9, carries flight following and dispatch traffic, not tactical traffic. Incident air-to-ground, air-to-air and command channels come from the IAP (ICS-205) or dispatch. Statewide air-to-air in Florida: 122.925 MHz, as listed in the National Forests in Florida 2026 aviation plans.',
+  },
+  {
     id: 'PMS515-FTA',
     doc: 'NWCG',
     ref: 'PMS 515, Airspace Coordination: Fire Traffic Area',

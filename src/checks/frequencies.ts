@@ -180,8 +180,8 @@ function atcItems(s: FreqSite): { item: FreqItem; primary: boolean }[] {
   const out: { item: FreqItem; primary: boolean }[] = [];
   for (const r of s.f) {
     const use = useOf(r);
-    if (!/APCH|DEP|CLASS [BC]|TRSA/.test(use) || !r[4]) continue;
-    const primary = /APCH\/P/.test(use);
+    if (!/APCH|DEP|CLASS [BC]|TRSA|CENTER/.test(use) || !r[4]) continue;
+    const primary = /APCH\/P|CENTER/.test(use);
     const center = /^Z[A-Z]{2}$/.test(r[4]);
     const name = center ? `${ARTCC_NAME[r[4]] ?? r[4]} Center` : atcName(r[2] || r[4], 'approach');
     const sect = r[3] ? (/^(LOW|HIGH|LOW\/HIGH|ULTRA-HIGH)$/.test(r[3]) ? '' : r[3]) : '';
@@ -237,12 +237,14 @@ export function frequencyPlan(x: FreqInput, data: FreqFile | null): FreqPlan {
       }
       if (atc.length >= 2) break;
     }
-    const rcag = near(data.center, 100).slice(0, 2);
-    for (const { s, m } of rcag) {
-      const low = s.f.filter(([, sect]) => /LOW/.test(sect)).map(([f]) => f);
-      const pick = low.length ? low : s.f.map(([f]) => f);
-      for (const f of pick.slice(0, 2)) {
-        const k = `${s.artcc}|${f}`;
+    // Low-altitude sectors only: high sectors work airliners far above the area.
+    const rcag = near(data.center, 100)
+      .map((v) => ({ ...v, low: v.s.f.filter(([, sect]) => /LOW/.test(sect)).map(([f]) => f) }))
+      .filter((v) => v.low.length)
+      .slice(0, 2);
+    for (const { s, m, low } of rcag) {
+      for (const f of low.slice(0, 2)) {
+        const k = `${ARTCC_NAME[s.artcc] ?? s.artcc} Center|${f}`;
         if (seen.has(k)) continue;
         seen.add(k);
         atc.push({
