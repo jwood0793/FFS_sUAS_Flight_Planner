@@ -1,3 +1,4 @@
+import { dataBase } from '../native/dataBase';
 import { plainError } from './errors';
 import { get, set, del } from 'idb-keyval';
 
@@ -81,7 +82,7 @@ export async function loadPopulation(signal?: AbortSignal, force = false): Promi
   if (memo?.grid && !force) return memo;
   let error: string | undefined;
   try {
-    const res = await fetch(`${import.meta.env.BASE_URL}${POPULATION_PATH}`, { signal, cache: force ? 'no-cache' : 'default' });
+    const res = await fetch(`${dataBase()}${POPULATION_PATH}`, { signal, cache: force ? 'no-cache' : 'default' });
     if (!res.ok) throw new Error(`Population data: HTTP ${res.status}`);
     const buf = await res.arrayBuffer();
     const grid = await decodePopulation(buf);

@@ -2,7 +2,11 @@ import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
 // BASE_PATH is set by the GitHub Pages workflow (site lives at /<repo>/). Locally it is '/'.
-const base = process.env.BASE_PATH ?? '/';
+// CAP_BUILD=1 builds the copy bundled into the Android app, which serves it at '/'. The service
+// worker stays on there too: Capacitor routes its requests, and it keeps map tiles and the last
+// data files for use away from the trailer.
+const capBuild = process.env.CAP_BUILD === '1';
+const base = capBuild ? '/' : process.env.BASE_PATH ?? '/';
 
 export default defineConfig({
   base,
@@ -34,7 +38,8 @@ export default defineConfig({
           {
             // TFR, MTR and frequency files published by the deploy workflow: always try for the newest,
             // fall back to the last copy when offline.
-            urlPattern: ({ url, sameOrigin }) => sameOrigin && /\/data\/[a-z]+\.json$/.test(url.pathname),
+            // The Android app loads them from the GitHub Pages site (src/native/dataBase.ts).
+            urlPattern: ({ url, sameOrigin }) => (sameOrigin || url.hostname === 'jwood0793.github.io') && /\/data\/[a-z]+\.json$/.test(url.pathname),
             handler: 'NetworkFirst',
             options: { cacheName: 'ffs-data', networkTimeoutSeconds: 8, expiration: { maxEntries: 10 }, cacheableResponse: { statuses: [200] } },
           },

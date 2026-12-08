@@ -125,6 +125,10 @@ The app is published by GitHub Pages at **https://jwood0793.github.io/FFS_sUAS_F
 3. Before heading out of coverage, open the **Tools** tab and tap **Download Florida pack**. Pan around your work area once so the map tiles are saved too.
 4. Updates install themselves the next time the app is opened with a connection.
 
+### Android app (test builds)
+
+There is also an Android app built from the same code with Capacitor. It adds device hardware the browser can't reach, starting with the phone barometer in the altimeter tool. Test APKs come from the **Android app** workflow under Actions. See [docs/android.md](docs/android.md) for installing, building and adding hardware features.
+
 ## Repository layout
 
 ```
@@ -135,6 +139,8 @@ src/checks/               one pure function per check; evaluate() runs them all
 src/brief/                pre-flight brief and risk assessment (pure)
 src/notam/                NOTAM filing helper (pure)
 src/ui/, src/main.ts      map, screens, brief view and display settings
+src/native/               Android app bridges (barometer, data file location)
+android/                  Android app project (Capacitor); see docs/android.md
 test/                     unit tests
 ```
 

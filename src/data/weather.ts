@@ -1,3 +1,4 @@
+import { dataBase } from '../native/dataBase';
 import { plainError } from './errors';
 import { get, set } from 'idb-keyval';
 import type { LonLat } from '../geo/shapes';
@@ -420,7 +421,7 @@ const STATION_KEY = 'wx:stations';
 /** METARs and TAFs published by the deploy workflow, with this device's last copy as fallback. */
 export async function loadStations(signal?: AbortSignal): Promise<StationWx> {
   try {
-    const res = await fetch(`${import.meta.env.BASE_URL}${WX_DATA_PATH}`, { signal, cache: 'no-cache' });
+    const res = await fetch(`${dataBase()}${WX_DATA_PATH}`, { signal, cache: 'no-cache' });
     if (!res.ok) throw new Error(`METAR/TAF file HTTP ${res.status}`);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const json = (await res.json()) as any;

@@ -1,0 +1,50 @@
+name: Android app
+
+# Builds the Android app (Capacitor wrapper around the web app) as a debug APK
+# for testing on agency phones and tablets. Download it from the run's
+# "Artifacts" section. Debug builds are signed with a throwaway key; a release
+# build for the Play Store or MDM needs a real signing key (see docs/android.md).
+on:
+  push:
+    branches: [main]
+    paths: ['src/**', 'android/**', 'public/**', 'index.html', 'package*.json', 'capacitor.config.ts', 'vite.config.ts', '.github/workflows/android.yml']
+  pull_request:
+    paths: ['src/**', 'android/**', 'public/**', 'index.html', 'package*.json', 'capacitor.config.ts', 'vite.config.ts', '.github/workflows/android.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - uses: android-actions/setup-android@v3
+      - run: npm ci
+      - run: npm test
+      - name: Build the web app into the Android project
+        run: npm run android:build
+      - name: Build the debug APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon -PversionCode=${{ github.run_number }}
+      - name: Name the APK
+        run: |
+          mkdir -p out
+          cp android/app/build/outputs/apk/debug/app-debug.apk "out/ffs-suas-planner-${{ github.run_number }}-debug.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ffs-suas-planner-debug-apk
+          path: out/*.apk
+          retention-days: 30

@@ -1,3 +1,4 @@
+import { dataBase } from '../native/dataBase';
 import { plainError } from './errors';
 import { get, set, del, keys } from 'idb-keyval';
 import type { Feature } from 'geojson';
@@ -58,7 +59,7 @@ const staticCache = new Map<DatasetId, { features: Feature[]; effective: string 
 async function loadStatic(ds: ArcgisDataset, signal?: AbortSignal): Promise<{ features: Feature[]; effective: string | null }> {
   const hit = staticCache.get(ds.id);
   if (hit) return hit;
-  const res = await fetch(`${import.meta.env.BASE_URL}${ds.staticPath}`, { signal, cache: 'no-cache' });
+  const res = await fetch(`${dataBase()}${ds.staticPath}`, { signal, cache: 'no-cache' });
   if (!res.ok) throw new Error(`${ds.title}: HTTP ${res.status}`);
   const json = (await res.json()) as StaticFile;
   if (!json.features?.length) throw new Error(`${ds.title}: ${json.error ?? 'no data published'}`);
