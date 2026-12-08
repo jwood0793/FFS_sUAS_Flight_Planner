@@ -11,7 +11,10 @@
  *   FFS = FFS UAS program decisions not yet written into the policy (confirmed by James, Dec 2026)
  *   MFR = aircraft manufacturer limits (FFS has not set fleet limits yet)
  *   FAA = FAA guidance (Pilot's Handbook of Aeronautical Knowledge, FAA-H-8083-25)
- *   NWCG = NWCG Standards for Fire UAS Operations (PMS 515), which the FFS policy adopts for UAS typing
+ *   NWCG = NWCG Standards for Fire UAS Operations (PMS 515, Apr 2025), Airspace Coordination
+ *          (PMS 520, Mar 2026) and Aerial Supervision (PMS 505, Dec 2025). FFS policy adopts
+ *          PMS 515 for UAS typing; the rest is applied where FFS documents are silent
+ *          (see docs/nwcg-interpretations.md).
  *
  * Text is quoted or closely paraphrased from the documents. If a document is
  * reissued, update this file and the effective dates below.
@@ -644,7 +647,91 @@ const list: Provision[] = [
     doc: 'NWCG',
     ref: 'PMS 515, Airspace Coordination: Fire Traffic Area',
     title: 'Fire Traffic Area: communication, clearance, comply',
-    text: 'The FTA is a 12 NM radius around the incident, with an initial-contact ring at 12 NM and a no-communication ring at 7 NM. UAS are usually launched inside the FTA, so the UAS crew follows the FTA protocol before launch: make contact with aerial supervision (ATGS, ASM or HLCO) on the assigned frequency, get clearance, and comply. The UAS holds on the ground until clearance is received and understood. Inside an active TFR, clearance from the controlling aircraft is required before UAS operations. With no aerial supervision on scene, the first aircraft on scene sets up the FTA. Applied here as a reading, since the FFS policy adopts PMS 515 for UAS typing; pending UAS program review.',
+    text: 'Every wildland fire incident has an FTA, whether or not aircraft are on scene. The FTA is a 12 NM radius around the incident, with an initial-contact ring at 12 NM and a no-communication ring at 7 NM. UAS are usually launched inside the FTA, so the UAS crew follows the FTA protocol before launch: make contact with aerial supervision (ATGS, ASM or HLCO) on the assigned frequency, get clearance, and comply. The UAS holds on the ground until clearance is received and understood. Inside an active TFR, clearance from the controlling aircraft is required before UAS operations. With no aerial supervision on scene, the first aircraft on scene sets up the FTA. Applied here as a reading, since the FFS policy adopts PMS 515 for UAS typing; pending UAS program review.',
+  },
+  {
+    id: 'PMS515-Radio',
+    doc: 'NWCG',
+    ref: 'PMS 515, Call Signs; Operational Requirements 11; Mission Flight Procedures (Before Takeoff 5, 6)',
+    title: 'Call sign, altimeter setting and altitude in MSL',
+    text: 'UAS pilots make radio calls with a call sign built from the configuration (R rotor-wing, F fixed-wing), the NWCG type and the assigned aircraft number: "Unmanned Romeo 41" is a rotor-wing Type 4 UAS, aircraft 1. A pilot who switches between Type 3 and Type 4 aircraft keeps the original call sign. Before takeoff: calibrate the altimeter (inHg) and determine the mission altitude in feet MSL. The UASP must be able to work out operating altitudes from an altimeter setting. Example first call: "Harper River Air Attack, Unmanned Romeo 41 on air-to-ground." ... "UR 41, on the ground Div. A, requesting altimeter." ... "Unmanned Romeo 41, altimeter 30.02, requesting 6,500 and below for UAS mission in Div. A." FFS documents do not set call signs or require MSL; applied here as NWCG practice, pending UAS program review.',
+  },
+  {
+    id: 'PMS515-NoAircraft',
+    doc: 'NWCG',
+    ref: 'PMS 515, Operational Requirements 8, 9; Aircraft Coordination Scenario 3 and 4',
+    title: 'No aircraft on scene: confirm, then call in the blind',
+    text: 'With no aircraft on scene, the UASP verifies that: call Dispatch and the IC to confirm no aircraft are on scene or en route, then make a blind call on air-to-ground before launch, for example: "UR41, in the blind, altimeter 29.92, at or below 5,500. Any aircraft in the vicinity of the Harper River Fire, please advise on air-to-ground." Make the blind call on both the assigned Victor (AM) and air-to-ground (FM) frequencies when both are assigned. When the UAS is the only aircraft on scene, answer blind calls from incoming aircraft with call sign, altimeter, altitude and location, and plan to land if they need the airspace. If aerial supervision is not on scene, the first aircraft on scene establishes the FTA protocol.',
+  },
+  {
+    id: 'PMS515-Comms',
+    doc: 'NWCG',
+    ref: 'PMS 515, Planning Considerations 8; Mission Flight Procedures (Before Takeoff 2)',
+    title: 'Communications go/no-go',
+    text: 'Consider the capability to effectively monitor and transmit on AM and FM frequencies. Do not fly a mission if you cannot communicate with air and ground resources. Before takeoff, confirm and test communications (AM/FM/cell/satellite). FFS policy V.2.a.ii has the same step, "if applicable".',
+  },
+  {
+    id: 'PMS515-Risk',
+    doc: 'NWCG',
+    ref: 'PMS 515, Safety Considerations; Planning Considerations 10',
+    title: 'Risk against benefit, and incident tempo',
+    text: 'A decision to conduct a mission requires weighing the risk against the benefit of the mission and deciding whether the risks are acceptable. Hazards might include hazards to personnel if the flight is not performed. Check the incident operational tempo and complexity before requesting clearance to fly: the UAS mission may not be a priority. The pilot in command has the authority to decline a mission they consider excessively hazardous.',
+  },
+  {
+    id: 'PMS515-HumanFactors',
+    doc: 'NWCG',
+    ref: 'PMS 515, Risk Mitigation Considerations; Mobilization 16',
+    title: 'Human factors',
+    text: 'UAS operations must not proceed until risk mitigation measures are in place. Watch the operation for human-factor issues: operational tempo or complexity, task saturation, fatigue, burnout and stress, acceptance of risk as normal, lack of situational awareness, complacency, not using a checklist, and rushing or a sense of urgency. Keep the crew within work/rest policy for flight and duty limits.',
+  },
+  {
+    id: 'PMS515-LostLink',
+    doc: 'NWCG',
+    ref: 'PMS 515, UAS Emergency Procedures',
+    title: 'Lost control, link or sight of the UAS',
+    text: 'Maintain aircraft control, analyze the situation, take appropriate action; usually land as soon as possible. Put people before the aircraft. If you lose control, communication or visual contact with the UAS: 1. Notify aerial supervision, aircraft in the area and ground personnel. 2. Clear the affected airspace and suspend air operations in the area. 3. Notify flight following and/or Dispatch as required. 4. Wait out the fuel or battery endurance to be sure the UAS is on the ground. 5. Resume air operations. 6. Search for the missing UAS. 7. Follow mishap reporting procedures (agency process first).',
+  },
+  {
+    id: 'POL-V3',
+    doc: 'POL',
+    ref: 'Section V.3 and V.4, Emergency and Incident Procedures; Mishap Reporting',
+    title: 'FFS emergency and accident reporting',
+    text: 'The RPIC must abort the flight in an emergency that threatens other aircraft, people, property or ground personnel. In an accident, protect life and property first and use the FDACS first report of injury/accident procedure (FDACS form 1038). Report all incidents and accidents to the District Dispatch Center, the State OIC and the UAS Operations Manager with the aircraft type, agency UAS name and registration number, type of incident, location and time, injuries, assistance needed, damage to the aircraft and other factors. In controlled airspace, notify the controlling authority or flight following. Tell FFS staff and the UAS Operations Manager before reporting to the FAA or NTSB. FAA (14 CFR 107.9): within 10 days for serious injury, loss of consciousness, or more than $500 damage to other property. NTSB (49 CFR 830.5): immediately, at 844-373-9922 or 202-314-6290, for serious injury or death, a true fly-away (flight control failure), in-flight fire, in-flight collision, or more than $25,000 damage to other property.',
+  },
+  {
+    id: 'PMS515-AfterLanding',
+    doc: 'NWCG',
+    ref: 'PMS 515, Mission Flight Procedures (After Landing, Post Mission); Obtain Input',
+    title: 'After landing and post-mission',
+    text: 'After landing: notify aerial supervision, aircraft in the area or ground personnel; close out flight following as required; record the landing time; verify data quality. Post mission: confirm the need for UAS next operational period, debrief with air resources and incident management or dispatch, complete required documentation (agency flight reports, SAFECOM where it applies), and deliver data products. Use After Action Reviews. FFS policy V.2.c adds: record the landing time and flight details, log any damage found in the post-flight inspection, and submit the preflight checklist and flight log in the agency system within 48 hours.',
+  },
+  {
+    id: 'PMS515-VertSep',
+    doc: 'NWCG',
+    ref: 'PMS 515, Table 2, Vertical Separation (typical aircraft altitudes, AGL)',
+    title: 'Where incident aircraft usually fly',
+    text: 'Typical altitudes above ground: helicopters 0 to 500 ft (hard ceiling), left or right pattern; airtankers maneuvering 150 to 1,000 ft (left), orbiting 1,000 to 1,500 ft; lead plane 150 to 1,000 ft; paracargo 150 to 1,500 ft; ATGS helicopter 500 to 2,000 ft; ATGS fixed-wing 2,000 to 2,500 ft; smokejumper round chute 1,500 ft, ram-air 3,000 ft; media as assigned. Unmanned: Type 4 at 1,200 ft and below, Type 3 at 2,500 ft and below, Type 1 and 2 at 3,500 ft and above. So helicopters share the FFS UAS altitude band: separate them by area or time, not altitude. Horizontal: keep enough visibility, agree patterns and routes with aerial supervision, and use known landmarks as check points or virtual fences.',
+  },
+  {
+    id: 'PMS515-Intrusion',
+    doc: 'NWCG',
+    ref: 'PMS 515, UAS Intrusion; PMS 515a UAS Intrusion Protocol',
+    title: 'Drone intrusion on an incident',
+    text: 'A UAS intrusion is a non-participating UAS over or near an incident that enters a TFR or interferes with fire management. "If you see something, say something." Report it with color, size, altitude, flight pattern and location if known. Incident personnel report unauthorized UAS through SAFECOM or the state\'s reporting system, and all intrusions should reach the FAA; dispatch centers report them to the nearest Air Traffic Control center. Safety of flight comes before any incident aircraft trying to find the operator. PMS 520: ATC must be told of any observed unauthorized UAS activity, and intrusions can lead to air operations being suspended. FFS policy does not set its own intrusion procedure.',
+  },
+  {
+    id: 'PMS520-RxTFR',
+    doc: 'NWCG',
+    ref: 'PMS 520, Chapter 6, Agency TFR Requests: prescribed fire',
+    title: 'Prescribed fire TFR',
+    text: 'A TFR for a prescribed burn may be requested when operational requirements cannot be adequately met under an existing COA or CoW, or when UAS aerial ignition needs three or more aircraft to meet burn objectives. Suggested size: 1 NM radius (whole numbers only) or a polygon matching the burn unit, up to 1,200 ft above the highest terrain or obstacle in the unit (TFRs are in MSL). Include the UAS launch and recovery zone only if it is within half a nautical mile of the unit. Request it only for the duration of UAS or helicopter operations. Issued under 14 CFR 91.137(a)(1). All firefighting aircraft follow the FTA protocol within it. Requests go through dispatch to the FAA.',
+  },
+  {
+    id: 'PMS520-AP1',
+    doc: 'NWCG',
+    ref: 'PMS 520, Chapter 7, DoD Airspace Deconfliction (DoD AP/1, Flight Hazards)',
+    title: 'Military crews and fire season',
+    text: 'DoD flight publications warn MTR crews about fire suppression aircraft during fire season and tell them to avoid fire areas, with or without a TFR, by at least 5 NM. Southeast US fire season in the AP/1: March, April, May, September, October and November. When an incident is on an MTR or in SUA, Dispatch can call the ARTCC, FSS or the military scheduling activity to learn whether the route is hot, how many aircraft are scheduled and when. "See and avoid" always applies; do not count on military crews knowing about a small fire or a drone.',
   },
 ];
 

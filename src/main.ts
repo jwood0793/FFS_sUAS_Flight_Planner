@@ -6,7 +6,8 @@ import { evaluateWeather, fmtTime, type WeatherReport } from './checks/weather';
 import { loadWeather, type WeatherData } from './data/weather';
 import { AIRCRAFT_PRESETS, preset } from './weather/aircraft';
 import { checkAuthorization, PATH_LABEL } from './checks/authorization';
-import { ON_SCENE_LABEL, SEPARATION_LABEL, ADSB_LABEL } from './checks/crewed';
+import { ON_SCENE_LABEL, SEPARATION_LABEL, ADSB_LABEL, ftaApplies } from './checks/crewed';
+import { fieldReferenceHtml } from './ui/fieldRef';
 import { worst } from './checks/types';
 import { isComplete, type LonLat } from './geo/shapes';
 import { toKml } from './geo/kml';
@@ -183,8 +184,12 @@ function recompute(fit = false) {
     console.error(e);
     geo = null;
   }
-  mapView.drawPlan(plan.shape, geo, plan.lrz, fit, plan.crewed.helo);
+  drawPlanLayer(fit);
   savePlan();
+}
+
+function drawPlanLayer(fit = false) {
+  mapView.drawPlan(plan.shape, geo, plan.lrz, fit, plan.crewed.helo, ftaApplies(plan.mission, plan.crewed));
 }
 
 function invalidateResults() {
@@ -310,6 +315,7 @@ function renderArea() {
       ${select('c-decon', 'Airspace deconflicted by IC or designee', plan.crewed.deconflicted ? 'yes' : 'no', [['no', 'No'], ['yes', 'Yes']])}
       ${select('c-sep', 'Separation plan', plan.crewed.separation, [['', 'Not agreed yet'], ...(Object.entries(SEPARATION_LABEL) as [string, string][])])}
       ${select('c-adsb', 'ADS-B In', plan.crewed.adsbIn, [['', 'Not set'], ...(Object.entries(ADSB_LABEL) as [string, string][])])}
+      ${plan.mission === 'emergency' ? select('c-fire', 'Emergency type', plan.crewed.otherEmergency ? 'other' : 'fire', [['fire', 'Wildland fire (Fire Traffic Area)'], ['other', 'Other: hurricane, flood, damage survey']]) : ''}
       ${plan.mission === 'ignition' ? select('c-burnout', 'Ignition type', plan.crewed.burnout ? 'yes' : 'no', [['no', 'Prescribed burn'], ['yes', 'Burnout on a wildfire']]) : ''}
       ${select('c-uas', 'Another UAS flying nearby', plan.crewed.otherUas, [['', 'Not asked yet'], ['no', 'No'], ['yes', 'Yes']])}
     </div>
@@ -444,6 +450,7 @@ function renderArea() {
     $(id).addEventListener('change', (e) => {
       apply((e.target as HTMLInputElement).value);
       savePlan();
+      drawPlanLayer();
       renderChecks();
       if (rerender) renderArea();
     });
@@ -483,6 +490,7 @@ function renderArea() {
   onMission('#c-sep', (v) => (plan.crewed.separation = v as Plan['crewed']['separation']));
   onMission('#c-adsb', (v) => (plan.crewed.adsbIn = v as Plan['crewed']['adsbIn']));
   document.getElementById('c-burnout') && onMission('#c-burnout', (v) => (plan.crewed.burnout = v === 'yes'));
+  document.getElementById('c-fire') && onMission('#c-fire', (v) => (plan.crewed.otherEmergency = v === 'other'));
   onMission('#c-uas', (v) => (plan.crewed.otherUas = v as Plan['crewed']['otherUas']));
   $('#run').addEventListener('click', run);
   $('#kml').addEventListener('click', exportKml);
@@ -1190,6 +1198,9 @@ async function renderData() {
     <div id="display-settings"></div>
     <h2>Altimeter <button class="why inline" data-rules="FAA-altimeter,CFR-107.51" aria-label="How the altimeter numbers are worked out">Why?</button></h2>
     <div id="alt-tool"></div>
+    <h2>Field reference</h2>
+    <p class="hint">Emergency steps and incident aviation basics. FFS policy first; NWCG fills the gaps.</p>
+    <div class="field-ref">${fieldReferenceHtml(esc)}</div>
     <h2>Offline data pack</h2>
     <p class="hint">With a connection (Starlink at the trailer), checks use live FAA data. Download the Florida pack before heading somewhere without service; checks fall back to it automatically.</p>
     ${

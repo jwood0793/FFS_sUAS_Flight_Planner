@@ -76,7 +76,15 @@ export class MapView {
     this.draftLayer.clearLayers();
   }
 
-  drawPlan(shape: FlightShape | null, geo: Geometry | null, lrz: { name: string; at: LonLat }[], fit = false, helo: { name: string; at: LonLat }[] = []) {
+  drawPlan(
+    shape: FlightShape | null,
+    geo: Geometry | null,
+    lrz: { name: string; at: LonLat }[],
+    fit = false,
+    helo: { name: string; at: LonLat }[] = [],
+    /** Draw the NWCG Fire Traffic Area rings around the flight area (wildland fire incidents). */
+    fta = false,
+  ) {
     this.planLayer.clearLayers();
     if (geo) {
       L.geoJSON(geo.buffered as never, { style: STYLE.buffer, interactive: false }).addTo(this.planLayer);
@@ -93,6 +101,16 @@ export class MapView {
       L.circleMarker(ll(p.at), { radius: 9, color: '#065f46', weight: 3, fillColor: '#34d399', fillOpacity: 1 })
         .bindTooltip(p.name, { permanent: true, direction: 'top', className: 'lbl', offset: [0, -8] })
         .addTo(this.planLayer);
+    }
+    if (geo && fta) {
+      // NWCG PMS 515 / PMS 520: 12 NM initial contact ring, 7 NM no-communication ring.
+      for (const [nm, label] of [[12, 'FTA 12 NM: initial contact'], [7, 'FTA 7 NM: no-comm, hold']] as const) {
+        const c = L.circle(ll(geo.center), { radius: nm * 1852, color: '#c2410c', weight: 1.5, dashArray: '8 6', fill: false, interactive: false }).addTo(this.planLayer);
+        const north = c.getBounds().getNorth();
+        L.circleMarker([north, geo.center[0]], { radius: 0, opacity: 0, fillOpacity: 0, interactive: false })
+          .bindTooltip(label, { permanent: true, direction: 'top', className: 'lbl', offset: [0, 0] })
+          .addTo(this.planLayer);
+      }
     }
     for (const h of helo) {
       // POL V.1.i: 2 NM between the UAS and helicopters.

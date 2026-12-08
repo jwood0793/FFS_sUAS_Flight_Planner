@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import * as turf from '@turf/turf';
 import type { Feature, Point } from 'geojson';
 import { HAZARDS, assess, riskLevel, suggest, approvalFor, type RiskInput, type HazardEntry } from '../src/brief/risk';
-import { buildBrief, readiness, briefSignature, briefText, clearSection, clearHazards, clearRisk, DEFAULT_BRIEF, type BriefContext, type BriefState } from '../src/brief/brief';
+import { buildBrief, readiness, briefSignature, briefText, clearSection, clearHazards, clearRisk, reportAltitudeMsl, radioScripts, DEFAULT_BRIEF, type BriefContext, type BriefState } from '../src/brief/brief';
+import { FIELD_REFERENCE } from '../src/ui/fieldRef';
 import { checkAuthorization, type AuthInput } from '../src/checks/authorization';
 import type { AirspaceReport } from '../src/checks';
 import type { Airport } from '../src/checks/airports';
@@ -240,7 +241,7 @@ describe('pre-flight brief', () => {
   it('follows the OG section 1 order and ends with the landowner reminder', () => {
     const b = filled();
     const s = buildBrief(b, ctxFor(b));
-    expect(s.map((x) => x.id)).toEqual(['big3', 'mission', 'comms', 'safety', 'crewed', 'cow28', 'land']);
+    expect(s.map((x) => x.id)).toEqual(['big3', 'mission', 'comms', 'radio', 'safety', 'crewed', 'cow28', 'land', 'after']);
     expect(s[0].items[0].label).toMatch(/COA/);
   });
 
@@ -397,5 +398,101 @@ describe('communications: frequencies to monitor', () => {
     expect(em.status).toBe('todo');
     b.agPrimary = 'A/G 15 167.525';
     expect(buildBrief(b, ctxFor(b, { risk: { mission: 'emergency' } })).find((s) => s.id === 'comms')!.items.find((i) => i.id === 'agPrimary')!.status).toBe('done');
+  });
+});
+
+describe('NWCG additions (PMS 515 / 520)', () => {
+  const sec = (b: BriefState, c: BriefContext, id: string) => buildBrief(b, c).find((s) => s.id === id)!;
+  const item = (b: BriefState, c: BriefContext, sid: string, iid: string) => sec(b, c, sid).items.find((i) => i.id === iid);
+  const radio = { groundFt: 55, groundAssumed: false, groundWhere: 'at the area center', altimeterInHg: 30.02, altimeterFrom: 'KTLH METAR 1353Z' };
+
+  it('rounds the altitude to report up to the next 100 ft MSL', () => {
+    expect(reportAltitudeMsl(55, 400)).toBe(500);
+    expect(reportAltitudeMsl(100, 400)).toBe(500);
+    expect(reportAltitudeMsl(101, 400)).toBe(600);
+  });
+
+  it('shows altitude in MSL, the altimeter and a filled-in first call', () => {
+    const b = filled();
+    b.callSign = 'Unmanned Romeo 41';
+    const c = { ...ctxFor(b, { risk: { altitudeFt: 400 } }), radio };
+    const r = sec(b, c, 'radio');
+    expect(r.items.find((i) => i.id === 'altMsl')!.label).toBe('Altitude to report: at or below 500 ft MSL');
+    expect(r.items.find((i) => i.id === 'altimeter')!.label).toMatch(/30\.02 inHg \(KTLH METAR 1353Z\)/);
+    expect(r.items.find((i) => i.id === 'script-first')!.detail).toMatch(/Unmanned Romeo 41, altimeter 30\.02, requesting 500 and below/);
+    expect(r.items.every((i) => i.status !== 'todo' || i.optional)).toBe(true);
+  });
+
+  it('needs a call sign, benefit and radio check on emergencies only', () => {
+    const b = filled();
+    b.commsTested = false;
+    const routine = ctxFor(b);
+    expect(item(b, routine, 'radio', 'callSign')!.optional).toBe(true);
+    expect(item(b, routine, 'mission', 'benefit')!.optional).toBe(true);
+    expect(item(b, routine, 'comms', 'commsTested')!.optional).toBe(true);
+    const em = ctxFor(b, { risk: { mission: 'emergency' } });
+    expect(item(b, em, 'radio', 'callSign')!.status).toBe('todo');
+    expect(item(b, em, 'mission', 'benefit')!.status).toBe('todo');
+    expect(item(b, em, 'comms', 'commsTested')!.status).toBe('todo');
+  });
+
+  it('on a wildfire with no aircraft, asks for the Dispatch/IC check and a blind call instead of FTA clearance', () => {
+    const b = filled();
+    b.noAcConfirmed = false;
+    b.blindCall = false;
+    const c = { ...ctxFor(b, { risk: { mission: 'emergency' }, crewed: { onScene: 'none' } }), radio };
+    const crewed = sec(b, c, 'crewed');
+    expect(crewed.items.find((i) => i.id === 'noAcConfirmed')!.status).toBe('todo');
+    expect(crewed.items.find((i) => i.id === 'blindCall')!.detail).toMatch(/in the blind, altimeter 30\.02, at or below/);
+    expect(crewed.items.some((i) => i.id === 'ftaClearance')).toBe(false);
+    expect(crewed.note).toMatch(/Fire Traffic Area/);
+    expect(sec(b, c, 'radio').items.some((i) => i.id === 'script-blind')).toBe(true);
+    // Not a fire: no blind-call items.
+    const other = ctxFor(b, { risk: { mission: 'emergency' }, crewed: { onScene: 'none', otherEmergency: true } });
+    expect(sec(b, other, 'crewed').items.some((i) => i.id === 'blindCall')).toBe(false);
+    // Routine flights never get them.
+    expect(sec(b, ctxFor(b), 'crewed').items.some((i) => i.id === 'blindCall')).toBe(false);
+  });
+
+  it('keeps after-landing steps optional so they never hold up the launch', () => {
+    const b = filled();
+    for (const k of ['afterNotify', 'afterFollowing', 'afterLog', 'afterInspect', 'afterDebrief', 'afterReport'] as const) b[k] = false;
+    const c = ctxFor(b);
+    b.acks = [{ name: 'A. Pilot', role: 'RPIC', at: NOW.toISOString() }];
+    b.ackSig = briefSignature(c);
+    const after = sec(b, c, 'after');
+    expect(after.items).toHaveLength(6);
+    expect(after.items.every((i) => i.optional)).toBe(true);
+    expect(readiness(b, buildBrief(b, c), c).status).toBe('ready');
+  });
+
+  it('offers the prescribed fire TFR note on a prescribed burn, not a burnout', () => {
+    const b = filled();
+    expect(item(b, ctxFor(b, { risk: { mission: 'ignition' } }), 'ignition', 'rxTfr')?.status).toBe('note');
+    expect(item(b, ctxFor(b, { risk: { mission: 'ignition' }, crewed: { burnout: true } }), 'ignition', 'rxTfr')).toBeUndefined();
+  });
+
+  it('adds human-factors questions to the crew hazard', () => {
+    const s = suggest('crew', riskInput({ mission: 'emergency' }));
+    expect(s.reasons.join(' ')).toMatch(/Rushed/);
+    expect(s.reasons.join(' ')).toMatch(/High-tempo/);
+    expect(HAZARDS.find((h) => h.id === 'crew')!.rules).toContain('PMS515-HumanFactors');
+  });
+
+  it('writes note items into the text record', () => {
+    const b = filled();
+    const c = { ...ctxFor(b), radio };
+    const sections = buildBrief(b, c);
+    const t = briefText({ planName: 'X', b, c, sections, ready: readiness(b, sections, c), now: NOW });
+    expect(t).toMatch(/RADIO CALLS AND ALTITUDE/);
+    expect(t).toMatch(/- Altitude to report: at or below 400 ft MSL/);
+  });
+
+  it('builds scripts with a placeholder call sign when none is set', () => {
+    expect(radioScripts({ callSign: '', altimeter: '', altitude: '500', present: false, fta: true }).blind).toMatch(/Unmanned Romeo 4_, in the blind, altimeter \(altimeter\), at or below 500/);
+  });
+
+  it('points every field reference card at rules that exist', () => {
+    for (const card of FIELD_REFERENCE) for (const r of card.rules) expect(PROVISIONS[r], `${card.id}: ${r}`).toBeDefined();
   });
 });
