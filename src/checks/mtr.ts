@@ -85,7 +85,7 @@ function agencyText(a: MtrAgency): string {
 
 /** A4: MTR corridors (not centerlines) overlapping the buffered area. */
 export function checkMtr(ctx: CheckContext, features: Feature[] | null): CheckResult & { corridors: MtrCorridor[] } {
-  const base = { id: 'mtr', title: 'Military training routes', rules: ['COA-G1', 'COA-G2', 'OG-12'] };
+  const base = { id: 'mtr', title: 'Military training routes', rules: ['COA-G1', 'COA-G2', 'OG-12', 'PMS520-AP1'] };
   if (!features) {
     return {
       ...base,
@@ -148,6 +148,13 @@ export function checkMtr(ctx: CheckContext, features: Feature[] | null): CheckRe
       shape: turf.featureCollection(c.pieces),
     };
   });
+  if (hits.size) {
+    findings.push({
+      status: 'clear',
+      text: 'Military crews are told to watch for fire aircraft and stay 5 NM from fires (DoD AP/1; Southeast fire season Mar to May and Sep to Nov). Treat that as background only.',
+      detail: 'They may not know about a small fire or a drone. Your call to the scheduling agency, or a TFR, is what deconflicts the route. Dispatch can also ask the ARTCC or FSS whether the route is hot (NWCG PMS 520).',
+    });
+  }
   if (!hits.size && nearest) {
     findings.push({ status: 'clear', text: `Nearest MTR corridor: ${nearest.ident}, about ${fmtNm(nearest.m)} from the area center.` });
   }

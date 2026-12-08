@@ -8,8 +8,9 @@ import {
   type GroundType, type Group, type Level, type Likelihood, type RiskAssessment, type ScoredHazard, type Severity,
 } from '../brief/risk';
 import type { FreqPlan } from '../checks/frequencies';
+import { parseAltimeterSetting, hpaToInHg } from '../weather/altimeter';
 import { fmtPop, popBand, type PopStats, type PopulationReport } from '../checks/population';
-import { buildBrief, briefSignature, clearSection, clearHazards, clearRisk, hazardEntry, readiness, DEFAULT_BRIEF, type BriefContext, type BriefItem, type BriefSection, type BriefState, type Readiness } from '../brief/brief';
+import { buildBrief, briefSignature, clearSection, clearHazards, clearRisk, hazardEntry, readiness, DEFAULT_BRIEF, type BriefContext, type RadioInfo, type BriefItem, type BriefSection, type BriefState, type Readiness } from '../brief/brief';
 
 export interface BriefModel {
   ctx: BriefContext;
@@ -80,9 +81,25 @@ export function briefModel(
     crewed,
     onScene: plan.crewed.onScene,
     freq,
+    radio: radioInfo(plan, result),
   };
   const sections = buildBrief(plan.brief, ctx);
   return { ctx, sections, ready: readiness(plan.brief, sections, ctx), population: pop.report, populationNote: pop.note, corridor: plan.shape?.kind === 'corridor' };
+}
+
+/** Ground and altimeter setting for the brief's altitude to report in MSL. */
+function radioInfo(plan: Plan, result: RunResult): RadioInfo {
+  const a = plan.altimeter;
+  const parsed = a.setting.trim() ? parseAltimeterSetting(a.setting) : null;
+  // The altimeter tool's typed-in ground wins over the area-center lookup when the pilot set one.
+  const manual = a.groundAt === 'manual' && a.manualGroundFt != null;
+  return {
+    groundFt: manual ? (a.manualGroundFt as number) : result.groundFt,
+    groundAssumed: manual ? false : result.groundAssumed,
+    groundWhere: manual ? '(typed in on the Tools tab)' : 'at the area center',
+    altimeterInHg: parsed?.ok ? hpaToInHg(parsed.hpa) : null,
+    altimeterFrom: parsed?.ok ? a.settingFrom : '',
+  };
 }
 
 const ITEM_CHIP: Record<BriefItem['status'], [string, string]> = {
@@ -91,6 +108,7 @@ const ITEM_CHIP: Record<BriefItem['status'], [string, string]> = {
   stop: ['stop', 'No-go'],
   na: ['unknown', 'N/A'],
   info: ['unknown', 'Optional'],
+  note: ['unknown', 'Info'],
 };
 export const LEVEL_CHIP: Record<Level, string> = { low: 'clear', medium: 'caution', high: 'stop', extreme: 'stop' };
 const READY_CHIP = { ready: ['clear', 'Ready'], todo: ['caution', 'To do'], stop: ['stop', 'No-go'] } as const;
@@ -99,7 +117,9 @@ export function readyChip(r: Readiness): [string, string] {
 }
 
 /** Which collapsible parts the pilot has open, kept across re-renders. */
-const openParts = new Set<string>(['risk-summary']);
+const openParts = new Set<string>(['risk-summary', 'sec-radio']);
+/** Reference sections (radio scripts, altitude to report) stay open when they turn Done. */
+const KEEP_OPEN = new Set(['radio']);
 /** Each section's status at the last render, so a section folds itself when it becomes Done. */
 const lastSectionStatus = new Map<string, SectionStatus>();
 type SectionStatus = 'stop' | 'todo' | 'done';
@@ -118,7 +138,7 @@ export function sectionStatus(s: BriefSection): { status: SectionStatus; todo: n
 export function sectionOpen(id: string, status: SectionStatus, prev: SectionStatus | undefined, open: Set<string>): boolean {
   const key = `sec-${id}`;
   if (status !== 'done') return true;
-  if (prev && prev !== 'done') open.delete(key);
+  if (prev && prev !== 'done' && !KEEP_OPEN.has(id)) open.delete(key);
   return open.has(key);
 }
 

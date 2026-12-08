@@ -23,11 +23,15 @@ export interface Ack {
 
 export interface BriefState {
   rpic: string;
+  /** NWCG-style radio call sign, e.g. "Unmanned Romeo 41". */
+  callSign: string;
   carded: boolean;
   ffsAircraft: boolean;
   uasNumber: string;
   objective: string;
   success: string;
+  /** Why fly: the benefit weighed against the risk (NWCG PMS 515). */
+  benefit: string;
   roles: string;
   dispatch: boolean;
   aerialSup: boolean;
@@ -38,6 +42,8 @@ export interface BriefState {
   /** Radios set to the frequencies to monitor near the area. */
   radiosSet: boolean;
   contacts: boolean;
+  /** Two-way contact tested with air and ground resources (NWCG comms go/no-go, POL V.2.a.ii). */
+  commsTested: boolean;
   wxBriefed: boolean;
   deconflicted: boolean;
   planBriefed: boolean;
@@ -52,12 +58,23 @@ export interface BriefState {
   incidentAc: string;
   sepPlan: string;
   ftaClearance: boolean;
+  /** No aircraft on the fire: Dispatch and the IC confirmed none on scene or en route (PMS 515 Scenario 3). */
+  noAcConfirmed: boolean;
+  /** Blind call made on air-to-ground before launch (PMS 515 Scenario 3). */
+  blindCall: boolean;
   adsbWatched: boolean;
   burnBoss: string;
   geofence: boolean;
   structures500: boolean;
   commSeq: boolean;
   landowner: '' | 'ffs' | 'form';
+  /** After landing (PMS 515, POL V.2.c). Ticked after the flight; never holds up the launch. */
+  afterNotify: boolean;
+  afterFollowing: boolean;
+  afterLog: boolean;
+  afterInspect: boolean;
+  afterDebrief: boolean;
+  afterReport: boolean;
   ground: GroundType;
   risk: Record<string, HazardEntry>;
   approver: string;
@@ -69,11 +86,13 @@ export interface BriefState {
 
 export const DEFAULT_BRIEF: BriefState = {
   rpic: '',
+  callSign: '',
   carded: false,
   ffsAircraft: false,
   uasNumber: '',
   objective: '',
   success: '',
+  benefit: '',
   roles: '',
   dispatch: false,
   aerialSup: false,
@@ -82,6 +101,7 @@ export const DEFAULT_BRIEF: BriefState = {
   agSecondary: '',
   radiosSet: false,
   contacts: false,
+  commsTested: false,
   wxBriefed: false,
   deconflicted: false,
   planBriefed: false,
@@ -96,12 +116,20 @@ export const DEFAULT_BRIEF: BriefState = {
   incidentAc: '',
   sepPlan: '',
   ftaClearance: false,
+  noAcConfirmed: false,
+  blindCall: false,
   adsbWatched: false,
   burnBoss: '',
   geofence: false,
   structures500: false,
   commSeq: false,
   landowner: '',
+  afterNotify: false,
+  afterFollowing: false,
+  afterLog: false,
+  afterInspect: false,
+  afterDebrief: false,
+  afterReport: false,
   ground: '',
   risk: {},
   approver: '',
@@ -114,8 +142,11 @@ export function hazardEntry(b: BriefState, id: string): HazardEntry {
   return (b.risk[id] ??= emptyEntry());
 }
 
-/** done: complete; todo: pilot still has to do it; stop: blocks the flight; na: does not apply; info: shown only. */
-export type ItemStatus = 'done' | 'todo' | 'stop' | 'na' | 'info';
+/**
+ * done: complete; todo: pilot still has to do it; stop: blocks the flight; na: does not apply;
+ * info: optional and not done yet; note: reference text only (a radio script, an altitude to report).
+ */
+export type ItemStatus = 'done' | 'todo' | 'stop' | 'na' | 'info' | 'note';
 
 export type BoolField = { [K in keyof BriefState]: BriefState[K] extends boolean ? K : never }[keyof BriefState];
 export type TextField = { [K in keyof BriefState]: BriefState[K] extends string ? K : never }[keyof BriefState];
@@ -165,6 +196,44 @@ export interface BriefContext {
   onScene?: string;
   /** Frequencies to monitor near the area; null if the list is not loaded. */
   freq?: FreqPlan | null;
+  /** Ground elevation and altimeter setting, for the altitude to report in MSL (NWCG PMS 515). */
+  radio?: RadioInfo | null;
+}
+
+export interface RadioInfo {
+  /** Ground elevation at the area center, ft MSL. */
+  groundFt: number;
+  /** True when the ground elevation is a fallback, not a USGS lookup. */
+  groundAssumed: boolean;
+  /** Where the ground figure is from, e.g. "at the area center". */
+  groundWhere: string;
+  /** Altimeter setting from the Tools tab, inHg; null if none entered. */
+  altimeterInHg: number | null;
+  /** Where the setting came from (e.g. "KTLH METAR 1353Z"), or '' if typed in. */
+  altimeterFrom: string;
+}
+
+/** Highest altitude to report, ft MSL, rounded up to the next 100 ft as pilots say it on the radio. */
+export function reportAltitudeMsl(groundFt: number, aglFt: number): number {
+  return Math.ceil((groundFt + aglFt) / 100) * 100;
+}
+
+const fmtFt = (v: number) => Math.round(v).toLocaleString('en-US');
+
+/** Radio scripts in the NWCG PMS 515 pattern, filled in with this flight's call sign, altimeter and altitude. */
+export function radioScripts(o: { callSign: string; altimeter: string; altitude: string; present: boolean; fta: boolean }): { first: string; blind: string; inbound: string } {
+  const cs = o.callSign.trim() || 'Unmanned Romeo 4_';
+  const alt = o.altimeter || '(altimeter)';
+  return {
+    first:
+      `"${o.fta ? '(Air Attack / aerial supervision)' : '(Aircraft or aerial supervision)'}, ${cs} on air-to-ground." … ` +
+      `"${cs}, on the ground at (location), requesting altimeter." … ` +
+      `"${cs}, altimeter ${alt}, requesting ${o.altitude} and below for UAS mission in (area)." Then: "advise when your mission is complete."`,
+    blind:
+      `To Dispatch: "${cs} operating on the (incident), please advise any aircraft en route." ` +
+      `Blind call: "${cs}, in the blind, altimeter ${alt}, at or below ${o.altitude}. Any aircraft in the vicinity of the (incident), please advise on air-to-ground."`,
+    inbound: `If an aircraft calls inbound: "(Aircraft), ${cs}, altimeter ${alt}, at or below ${o.altitude}, over (location)." Then land or hold as they need.`,
+  };
 }
 
 const checkOf = (r: AirspaceReport, id: string): CheckResult | undefined => r.checks.find((c) => c.id === id);
@@ -191,6 +260,8 @@ export function buildBrief(b: BriefState, c: BriefContext): BriefSection[] {
   const authOk = !!c.auth.path && authCheck.status !== 'stop';
   const emergency = c.mission === 'emergency';
   const ignition = c.mission === 'ignition';
+  /** Wildland fire: the Fire Traffic Area applies (NWCG). */
+  const fire = c.crewed?.fta ?? emergency;
 
   // ---------- Big 3 (D2) ----------
   sections.push({
@@ -219,10 +290,16 @@ export function buildBrief(b: BriefState, c: BriefContext): BriefSection[] {
   sections.push({
     id: 'mission',
     title: 'Mission',
-    rules: ['OG-1'],
+    rules: ['OG-1', 'PMS515-Risk'],
     items: [
       textItem(b, 'objective', 'Objective and intent of this flight', 'objective', { multiline: true }),
       textItem(b, 'success', 'What success looks like', 'success', { optional: true, multiline: true }),
+      textItem(b, 'benefit', 'Benefit: why fly, and is it worth the risk?', 'benefit', {
+        optional: !(emergency || ignition),
+        multiline: true,
+        placeholder: 'e.g. Spot-fire detection on the east flank keeps crews out of heavy smoke',
+        detail: emergency ? "Check the incident's tempo before asking to fly: the UAS mission may not be a priority right now (NWCG PMS 515)." : undefined,
+      }),
       textItem(b, 'roles', 'Roles: who flies, who watches, who handles radio traffic', 'roles', { multiline: true, placeholder: 'RPIC: ..., VO: ..., Radio: ...' }),
     ],
   });
@@ -248,7 +325,56 @@ export function buildBrief(b: BriefState, c: BriefContext): BriefSection[] {
         detail: fq.length ? `${fq.join('; ')}. Full list on the Checks tab.` : c.freq?.missing ?? 'Frequency list not loaded. Run the checks.',
       },
       boolItem(b, 'contacts', 'Contacts at hand: Dispatch, ATC, ARTCC (CoW 29 fly-away calls)', 'contacts'),
+      {
+        ...boolItem(b, 'commsTested', 'Radio check done: two-way contact with ground (and air) resources', 'commsTested', { optional: !(emergency || ignition) }),
+        detail: 'Do not fly a mission if you cannot talk to the air and ground resources around you (NWCG PMS 515; POL V.2.a.ii).',
+      },
     ],
+  });
+
+  // ---------- Radio calls and altitude (NWCG PMS 515) ----------
+  const r = c.radio ?? null;
+  const altMsl = r ? reportAltitudeMsl(r.groundFt, c.altitudeFt) : null;
+  const altSay = altMsl != null ? `${fmtFt(altMsl)}` : '(altitude MSL)';
+  const altimeter = r?.altimeterInHg != null ? r.altimeterInHg.toFixed(2) : '';
+  const present = !!c.crewed?.present;
+  const scripts = radioScripts({ callSign: b.callSign, altimeter, altitude: altSay, present, fta: fire });
+  const radioItems: BriefItem[] = [
+    textItem(b, 'callSign', 'Call sign', 'callSign', {
+      optional: !(emergency || ignition),
+      placeholder: 'e.g. Unmanned Romeo 41',
+      detail: '"Unmanned", then R for rotor-wing (F fixed-wing), the NWCG type (FFS aircraft are Type 3 or 4) and the aircraft number on the incident. Keep it if you switch between Type 3 and 4 aircraft.',
+    }),
+    {
+      id: 'altMsl',
+      label: altMsl != null ? `Altitude to report: at or below ${fmtFt(altMsl)} ft MSL` : 'Altitude to report in MSL: run the checks first',
+      status: 'note',
+      detail:
+        r && altMsl != null
+          ? `${c.altitudeFt} ft AGL + ground ${fmtFt(r.groundFt)} ft MSL ${r.groundWhere}${r.groundAssumed ? ' (assumed: no ground lookup, so type it in on the Tools tab)' : ''} = ${fmtFt(r.groundFt + c.altitudeFt)} ft MSL, rounded up. Crewed pilots set to the same altimeter read MSL; your drone shows height above takeoff.`
+          : undefined,
+    },
+    {
+      id: 'altimeter',
+      label: altimeter ? `Altimeter setting: ${altimeter} inHg${r?.altimeterFrom ? ` (${r.altimeterFrom})` : ''}` : 'Altimeter setting: none entered',
+      status: 'note',
+      detail: altimeter
+        ? 'Use the setting aerial supervision gives you if it differs. Update it on the Tools tab.'
+        : 'Ask aerial supervision for it on first contact, or enter the nearest METAR, ATIS or AWOS setting on the Tools tab.',
+    },
+  ];
+  if (fire && c.onScene === 'none') {
+    radioItems.push({ id: 'script-blind', label: 'Before launch: confirm with Dispatch, then call in the blind', status: 'note', detail: scripts.blind });
+  } else {
+    radioItems.push({ id: 'script-first', label: 'First call to aerial supervision or aircraft on scene', status: 'note', detail: scripts.first });
+  }
+  radioItems.push({ id: 'script-inbound', label: 'Answering an inbound aircraft', status: 'note', detail: scripts.inbound });
+  sections.push({
+    id: 'radio',
+    title: 'Radio calls and altitude',
+    rules: ['PMS515-Radio', 'PMS515-NoAircraft', 'FAA-altimeter'],
+    note: emergency || ignition ? undefined : 'NWCG radio practice for incidents. Optional on this mission.',
+    items: radioItems,
   });
 
   // ---------- Safety ----------
@@ -258,7 +384,7 @@ export function buildBrief(b: BriefState, c: BriefContext): BriefSection[] {
   sections.push({
     id: 'safety',
     title: 'Safety',
-    rules: ['OG-1', 'POL-V2a3', 'POL-V1f', 'CoW-29'],
+    rules: ['OG-1', 'POL-V2a3', 'POL-V1f', 'CoW-29', 'PMS515-LostLink', 'POL-V3'],
     items: [
       {
         id: 'wx',
@@ -279,13 +405,17 @@ export function buildBrief(b: BriefState, c: BriefContext): BriefSection[] {
         detail: `Max ${c.altitudeFt} ft AGL, ${c.los}, ${c.light}. ${c.lrzCount ? `${c.lrzCount} LRZ pin${c.lrzCount === 1 ? '' : 's'}.` : 'No LRZ pin yet.'}`,
       },
       boolItem(b, 'aircraftCapable', 'Aircraft capable of the mission: payload fitted, preflight checklist done, no open discrepancy', 'aircraftCapable'),
-      boolItem(b, 'emergencyPlan', `Emergency plans reviewed: fly-away, lost link, medical, safety zones and escape routes${ignition || emergency ? ', hang fire' : ''}`, 'emergencyPlan'),
+      {
+        ...boolItem(b, 'emergencyPlan', `Emergency plans reviewed: fly-away, lost link, medical, safety zones and escape routes${ignition || emergency ? ', hang fire' : ''}`, 'emergencyPlan'),
+        detail:
+          'Lost link or lost sight: tell aerial supervision, aircraft and ground crews; clear the airspace; tell Dispatch; wait out the battery; then search. ' +
+          'Mishap: District Dispatch, State OIC and UAS Operations Manager; NTSB 844-373-9922 for a serious accident. Full card on the Tools tab.',
+      },
     ],
   });
 
   // ---------- Crewed aircraft (deconfliction module) ----------
   const cr = c.crewed ?? null;
-  const present = !!cr?.present;
   const tfrOver = c.report.facts.tfr === 'stop';
   const onScene = c.onScene ?? '';
   const crewedItems: BriefItem[] = [
@@ -312,8 +442,23 @@ export function buildBrief(b: BriefState, c: BriefContext): BriefSection[] {
   if ((cr?.emergency ?? emergency) && (present || tfrOver)) {
     crewedItems.push({
       ...boolItem(b, 'ftaClearance', 'Clearance from aerial supervision (ATGS, ASM or HLCO) before launch', 'ftaClearance'),
-      detail: tfrOver ? 'Inside the TFR, clearance from the controlling aircraft is required.' : 'Fire Traffic Area protocol: contact, clearance, comply. Stay on the ground until cleared.',
+      detail: tfrOver
+        ? 'Inside the TFR, clearance from the controlling aircraft is required.'
+        : fire
+          ? 'Fire Traffic Area protocol: contact, clearance, comply. Stay on the ground until cleared.'
+          : 'Contact, clearance, comply. Stay on the ground until cleared.',
     });
+  } else if (fire && onScene === 'none') {
+    crewedItems.push(
+      {
+        ...boolItem(b, 'noAcConfirmed', 'Dispatch and the IC confirm no aircraft on scene or en route', 'noAcConfirmed'),
+        detail: 'NWCG PMS 515, Scenario 3. Ask Dispatch to tell you of any aircraft heading to the incident.',
+      },
+      {
+        ...boolItem(b, 'blindCall', 'Blind call made on air-to-ground before launch (and Victor AM if assigned)', 'blindCall'),
+        detail: `${scripts.blind.replace(/^To Dispatch: "[^"]*" /, '')} While you fly, answer any inbound aircraft's call and land if they need the airspace.`,
+      },
+    );
   }
   crewedItems.push(
     boolItem(b, 'adsbWatched', 'ADS-B In on and watched by a crew member', 'adsbWatched', { optional: !cr?.usesCow, detail: cr?.usesCow ? 'Required under the CoW (CoW 34).' : 'Recommended.' }),
@@ -321,8 +466,11 @@ export function buildBrief(b: BriefState, c: BriefContext): BriefSection[] {
   sections.push({
     id: 'crewed',
     title: 'Crewed aircraft',
-    rules: ['POL-V1f', 'POL-V1j', 'PMS515-FTA', 'CoW-20', 'CoW-22', 'CoW-34', 'CoW-37'],
-    note: cr?.usesCow ? 'Within 500 ft of a crewed aircraft? Report it to the FAA (CoW 37).' : undefined,
+    rules: ['POL-V1f', 'POL-V1j', 'PMS515-FTA', 'PMS515-NoAircraft', 'PMS515-VertSep', 'CoW-20', 'CoW-22', 'CoW-34', 'CoW-37'],
+    note: [
+      fire ? 'Wildland fire: Fire Traffic Area rings (12 NM, 7 NM) are on the map.' : '',
+      cr?.usesCow ? 'Within 500 ft of a crewed aircraft? Report it to the FAA (CoW 37).' : '',
+    ].filter(Boolean).join(' ') || undefined,
     items: crewedItems,
   });
 
@@ -369,7 +517,7 @@ export function buildBrief(b: BriefState, c: BriefContext): BriefSection[] {
     sections.push({
       id: 'ignition',
       title: 'Aerial ignition',
-      rules: ['POL-VI1', 'POL-VI1h', 'POL-VI1i', 'OG-6'],
+      rules: ['POL-VI1', 'POL-VI1h', 'POL-VI1i', 'OG-6', 'PMS520-RxTFR'],
       items: [
         {
           ...textItem(b, 'burnBoss', 'Burn Boss / IC on scene (not the RPIC)', 'burnBoss'),
@@ -382,6 +530,16 @@ export function buildBrief(b: BriefState, c: BriefContext): BriefSection[] {
           ...boolItem(b, 'commSeq', 'Communication sequence briefed with the Burn Boss / IC', 'commSeq'),
           detail: '"Requesting UAS takeoff to begin Aerial Ignition" / "Takeoff granted" / "Taking off" / "Firing began" … "Firing stopped" / "Returning to land" / "UAS landed" / "Confirm, UAS landed".',
         },
+        ...(cr?.fta
+          ? []
+          : [
+              {
+                id: 'rxTfr',
+                label: 'Prescribed fire TFR: request one through Dispatch if the burn needs more than the COA or CoW allows, or 3 or more aircraft',
+                status: 'note' as const,
+                detail: 'NWCG PMS 520: 1 NM radius or the burn unit, up to 1,200 ft above the highest terrain or obstacle (MSL), only for the hours UAS or helicopters fly. Ask early.',
+              },
+            ]),
       ],
     });
   }
@@ -400,6 +558,26 @@ export function buildBrief(b: BriefState, c: BriefContext): BriefSection[] {
             status: b.landowner ? 'done' : 'todo',
             input: { kind: 'select', field: 'landowner', options: [['', 'Pick one'], ['ffs', 'Managed by FFS'], ['form', 'Not FFS land: FDACS Form 11009 signed']] },
           },
+    ],
+  });
+
+  // ---------- After landing (NWCG PMS 515, POL V.2.c) ----------
+  const tell = fire || present ? 'Told aerial supervision, aircraft in the area and ground crews the UAS is down' : 'Told Dispatch and ground crews the UAS is down';
+  sections.push({
+    id: 'after',
+    title: 'After landing',
+    rules: ['PMS515-AfterLanding', 'POL-V3', 'PMS515-Intrusion'],
+    note: 'Tick these after the flight. They do not hold up the launch.',
+    items: [
+      boolItem(b, 'afterNotify', tell, 'afterNotify', { optional: true }),
+      boolItem(b, 'afterFollowing', 'Flight following closed out with Dispatch', 'afterFollowing', { optional: true }),
+      boolItem(b, 'afterInspect', 'Post-flight inspection done; any damage or discrepancy logged and the aircraft grounded if needed', 'afterInspect', { optional: true }),
+      boolItem(b, 'afterLog', 'Landing time recorded; flight log and preflight checklist submitted within 48 hours', 'afterLog', { optional: true, detail: 'Alaris Pro now; Nova from January 2027 (POL V.2.c).' }),
+      boolItem(b, 'afterDebrief', 'Crew debrief (AAR): what went well, what to change', 'afterDebrief', { optional: true }),
+      boolItem(b, 'afterReport', 'Anything unsafe reported: mishap, close call or drone intrusion', 'afterReport', {
+        optional: true,
+        detail: 'FFS first: District Dispatch, State OIC and UAS Operations Manager (POL V.3). On interagency incidents, a SAFECOM too. Steps on the Tools tab.',
+      }),
     ],
   });
 
@@ -461,7 +639,7 @@ export function readiness(b: BriefState, sections: BriefSection[], c: BriefConte
 
 // ---------- Shareable record ----------
 
-const STATUS_WORD: Record<ItemStatus, string> = { done: '[x]', todo: '[ ]', stop: '[NO-GO]', na: '[n/a]', info: '[ ]' };
+const STATUS_WORD: Record<ItemStatus, string> = { done: '[x]', todo: '[ ]', stop: '[NO-GO]', na: '[n/a]', info: '[ ]', note: '  -' };
 
 function itemValue(b: BriefState, it: BriefItem): string {
   if (!it.input || it.input.kind === 'check') return '';

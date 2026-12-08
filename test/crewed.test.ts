@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as turf from '@turf/turf';
-import { checkCrewed, DEFAULT_CREWED, ROTOR_NM, liveTrafficLink, type CrewedInput, type CrewedState } from '../src/checks/crewed';
+import { checkCrewed, DEFAULT_CREWED, ROTOR_NM, liveTrafficLink, ftaApplies, type CrewedInput, type CrewedState } from '../src/checks/crewed';
 import { suggest, type RiskInput } from '../src/brief/risk';
 import { flightGeography, grow, type LonLat } from '../src/geo/shapes';
 import { PROVISIONS } from '../src/rules/provisions';
@@ -139,5 +139,36 @@ describe('risk hazard 1 uses the crewed aircraft check', () => {
     const s = suggest('crewed', { ...base, crewed: close });
     expect(s.likelihood).toBe(5);
     expect(s.reasons.join(' ')).toMatch(/Dip/);
+  });
+});
+
+describe('Fire Traffic Area (NWCG PMS 515)', () => {
+  it('applies to wildfires and burnouts, not prescribed burns or other emergencies', () => {
+    expect(ftaApplies('emergency', { burnout: false, otherEmergency: false })).toBe(true);
+    expect(ftaApplies('emergency', { burnout: false, otherEmergency: true })).toBe(false);
+    expect(ftaApplies('ignition', { burnout: true, otherEmergency: false })).toBe(true);
+    expect(ftaApplies('ignition', { burnout: false, otherEmergency: false })).toBe(false);
+    expect(ftaApplies('routine', { burnout: false, otherEmergency: false })).toBe(false);
+  });
+
+  it('on a wildfire with no aircraft, asks for the Dispatch/IC check and a blind call, and notes the rings', () => {
+    const r = run({ onScene: 'none' }, { mission: 'emergency' });
+    expect(r.fta).toBe(true);
+    expect(r.status).toBe('caution');
+    expect(texts(r).join('\n')).toMatch(/caution: No aircraft on the fire yet.*blind call/);
+    expect(texts(r).join('\n')).toMatch(/12 NM initial contact ring and 7 NM/);
+  });
+
+  it('stays clear with no aircraft on a non-fire emergency or a routine flight', () => {
+    expect(run({ onScene: 'none', otherEmergency: true }, { mission: 'emergency' }).status).toBe('clear');
+    expect(run({ onScene: 'none' }).status).toBe('clear');
+  });
+
+  it('words the clearance step without the FTA on a non-fire emergency', () => {
+    const fire = run({ onScene: 'rotor', deconflicted: true, separation: 'time' }, { mission: 'emergency' });
+    expect(texts(fire).join('\n')).toMatch(/Fire Traffic Area: contact aerial supervision/);
+    const other = run({ onScene: 'rotor', deconflicted: true, separation: 'time', otherEmergency: true }, { mission: 'emergency' });
+    expect(texts(other).join('\n')).not.toMatch(/Fire Traffic Area/);
+    expect(texts(other).join('\n')).toMatch(/get clearance before launch/);
   });
 });

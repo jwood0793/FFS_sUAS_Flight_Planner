@@ -47,6 +47,8 @@ export interface CrewedState {
   helo: HeloPin[];
   /** Aerial ignition is a burnout on a wildfire (an emergency), not a prescribed burn. */
   burnout: boolean;
+  /** Emergency response that is not a wildland fire (hurricane, flood ...), so no Fire Traffic Area. */
+  otherEmergency: boolean;
 }
 
 export const DEFAULT_CREWED: CrewedState = {
@@ -57,6 +59,7 @@ export const DEFAULT_CREWED: CrewedState = {
   otherUas: '',
   helo: [],
   burnout: false,
+  otherEmergency: false,
 };
 
 export const ON_SCENE_LABEL: Record<Exclude<CrewedOnScene, ''>, string> = {
@@ -109,6 +112,8 @@ export interface CrewedReport extends CheckResult {
   present: boolean;
   /** Treated as an active emergency: emergency response, or aerial ignition for a wildfire burnout. */
   emergency: boolean;
+  /** A wildland fire incident: the Fire Traffic Area protocol applies. */
+  fta: boolean;
   usesCow: boolean;
 }
 
@@ -131,6 +136,19 @@ export function liveTrafficLink(center: LonLat): { href: string; label: string }
   };
 }
 
+/**
+ * A wildland fire incident, so the NWCG Fire Traffic Area applies (PMS 515:
+ * every wildland fire has an FTA, whether or not aircraft are on scene).
+ * Emergency response counts unless the pilot marks it as another kind of
+ * emergency; aerial ignition counts only as a burnout on a wildfire.
+ */
+export function ftaApplies(mission: Mission, s: Pick<CrewedState, 'burnout' | 'otherEmergency'>): boolean {
+  return (mission === 'emergency' && !s.otherEmergency) || (mission === 'ignition' && !!s.burnout);
+}
+
+/** Fire Traffic Area rings, NM from the incident center (PMS 515, PMS 520). */
+export const FTA_RINGS_NM = { icom: 12, nocom: 7 } as const;
+
 /** Emergency response, or aerial ignition flagged as a burnout on a wildfire (James, Dec 7 2026). */
 export function isEmergency(mission: Mission, s: Pick<CrewedState, 'burnout'>): boolean {
   return mission === 'emergency' || (mission === 'ignition' && !!s.burnout);
@@ -139,6 +157,7 @@ export function isEmergency(mission: Mission, s: Pick<CrewedState, 'burnout'>): 
 export function checkCrewed(i: CrewedInput): CrewedReport {
   const s = i.state;
   const emergency = isEmergency(i.mission, s);
+  const fta = ftaApplies(i.mission, s);
   const present = s.onScene === 'fixed' || s.onScene === 'rotor' || s.onScene === 'both';
   const fixed = s.onScene === 'fixed' || s.onScene === 'both';
   const rotor = s.onScene === 'rotor' || s.onScene === 'both';
@@ -161,6 +180,16 @@ export function checkCrewed(i: CrewedInput): CrewedReport {
       text: 'No crewed aircraft reported working the area.',
       detail: 'Aircraft can arrive at any time (medical, law enforcement, ag, media). Give way to all of them, and land or hold if one comes near (POL V.1.f, COA B.2).',
     });
+    if (fta) {
+      findings.push({
+        status: 'caution',
+        text: 'No aircraft on the fire yet: before launch, confirm with Dispatch and the IC that none are on scene or en route, then make a blind call on air-to-ground.',
+        detail:
+          'Give your call sign, altimeter setting and altitude in MSL: "Unmanned Romeo 41, in the blind, altimeter 30.02, at or below 500. Any aircraft in the vicinity of the fire, please advise on air-to-ground." ' +
+          'Use the Victor (AM) frequency too if one is assigned. While you fly, answer any inbound aircraft\'s blind call with call sign, altimeter, altitude and location, and land if they need the airspace. ' +
+          'With no aerial supervision on scene, the first aircraft on scene sets up the Fire Traffic Area (NWCG PMS 515, Scenarios 3 and 4).',
+      });
+    }
   } else if (!emergency) {
     findings.push({
       status: 'stop',
@@ -240,8 +269,20 @@ export function checkCrewed(i: CrewedInput): CrewedReport {
   if (emergency && (present || tfr)) {
     findings.push({
       status: 'caution',
-      text: 'Fire Traffic Area: contact aerial supervision (ATGS, ASM or HLCO) on the air-to-ground frequency and get clearance before launch. Stay on the ground until cleared.',
-      detail: `${tfr ? 'Inside the TFR, clearance from the controlling aircraft is required before UAS operations. ' : ''}With no aerial supervision on scene, the first aircraft on scene runs the FTA. Monitor air-to-ground the whole flight (NWCG PMS 515).`,
+      text: fta
+        ? 'Fire Traffic Area: contact aerial supervision (ATGS, ASM or HLCO) on the air-to-ground frequency and get clearance before launch. Stay on the ground until cleared.'
+        : 'Contact aerial supervision, or the crewed aircraft on scene, on the air-to-ground frequency and get clearance before launch. Stay on the ground until cleared.',
+      detail:
+        `${tfr ? 'Inside the TFR, clearance from the controlling aircraft is required before UAS operations. ' : ''}` +
+        `Give call sign, location, mission and the altitude you want in MSL; ask for the altimeter. ${fta ? 'With no aerial supervision on scene, the first aircraft on scene runs the FTA. ' : ''}` +
+        'Helicopters work from the ground to 500 ft, the same band as the UAS, so separate by area or time, not altitude. Monitor air-to-ground the whole flight (NWCG PMS 515).',
+    });
+  }
+  if (fta) {
+    findings.push({
+      status: 'clear',
+      text: `Fire Traffic Area: ${FTA_RINGS_NM.icom} NM initial contact ring and ${FTA_RINGS_NM.nocom} NM no-communication ring, drawn on the map around the flight area.`,
+      detail: 'Inbound aircraft call aerial supervision by 12 NM and hold outside 7 NM until cleared. A UAS launched inside the FTA follows the same contact, clearance, comply steps before lifting off (NWCG PMS 515).',
     });
   }
 
@@ -308,11 +349,12 @@ export function checkCrewed(i: CrewedInput): CrewedReport {
     status,
     summary,
     findings,
-    rules: ['POL-V1f', 'POL-V1j', 'COA-B2', 'CoW-20', 'CoW-22', 'PMS515-FTA', 'CoW-34', 'CoW-37', 'POL-II2'],
+    rules: ['POL-V1f', 'POL-V1j', 'COA-B2', 'CoW-20', 'CoW-22', 'PMS515-FTA', 'PMS515-NoAircraft', 'PMS515-VertSep', 'CoW-34', 'CoW-37', 'POL-II2'],
     dataNote: 'Based on what the crew reports about aircraft on scene and the Helo pins. Air tankers, helicopters and ag aircraft are not in FAA data.',
     helo,
     present,
     emergency,
+    fta,
     usesCow,
   };
 }

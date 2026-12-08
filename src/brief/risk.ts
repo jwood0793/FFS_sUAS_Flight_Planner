@@ -132,10 +132,19 @@ export const HAZARDS: HazardDef[] = [
   },
   {
     n: 10, id: 'crew', group: 'ops',
-    title: 'Crew factors: fatigue, experience, currency, crew size',
-    prefill: 'Pilot input (no crew records in the app yet)',
-    mitigations: ['Rest before flying', 'Add a VO or second pilot', 'Currency flight first', 'Swap pilots between flights'],
-    rules: ['POL-III', 'OG-1'],
+    title: 'Crew factors: fatigue, workload, rushing, experience, currency, crew size',
+    prefill: 'Pilot input (no crew records in the app yet), with the NWCG human-factors questions',
+    mitigations: [
+      'Rest before flying',
+      'Within work/rest limits',
+      'Add a VO or second pilot',
+      'Radio work handed to the VO',
+      'Checklist used, step by step',
+      'Slow down: agree a hold point before launch',
+      'Currency flight first',
+      'Swap pilots between flights',
+    ],
+    rules: ['POL-III', 'OG-1', 'PMS515-HumanFactors'],
   },
   {
     n: 11, id: 'aircraft', group: 'ops',
@@ -410,8 +419,13 @@ export function suggest(id: string, i: RiskInput): Suggestion {
       return {
         severity: 3,
         likelihood: i.pilot === 'trainee' ? 2 : 1,
-        reasons: [i.pilot === 'trainee' ? 'Trainee pilot' : 'Qualified UASP', 'Rate fatigue, recent experience and crew size yourself'],
-        needsInput: 'Rate crew rest, currency and crew size.',
+        reasons: [
+          i.pilot === 'trainee' ? 'Trainee pilot' : 'Qualified UASP',
+          'Rate fatigue, recent experience and crew size yourself',
+          'Ask the crew: Rushed or under pressure to launch? Too many jobs at once? Tired or past work/rest limits? Skipping the checklist? Treating a risk as normal because nothing went wrong last time? Lost track of where aircraft and crews are? (NWCG PMS 515)',
+          ...(i.mission === 'emergency' || i.mission === 'ignition' ? ['High-tempo incident: workload and pressure to launch run higher'] : []),
+        ],
+        needsInput: 'Rate crew rest, workload, currency and crew size.',
       };
     case 'aircraft':
       return {
