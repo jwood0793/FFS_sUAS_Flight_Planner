@@ -9,8 +9,9 @@ import type { Status } from '../checks/types';
 
 /**
  * NOTAM filing helper. Turns the flight area and plan into the details Flight
- * Service asks for, ready to copy into 1800wxbrief.com or read out on the
- * phone to the NOTAM line (1-877-487-6867).
+ * Service asks for, ready to read out on the phone (FFS pilots usually call
+ * 1-800-WX-BRIEF; COA C.1 also names the NOTAM line, 1-877-487-6867) or to
+ * copy into 1800wxbrief.com (desktop site).
  *
  * COA 2026-ESA-19059 Special Provision C:
  *   C.1 (D) NOTAM 24 to 72 hours ahead; FSS needs the pilot's name and
@@ -233,7 +234,7 @@ export function notamDraft(i: NotamInput): NotamDraft {
         : 'Not available: VOR list not loaded.',
     },
     { id: 'latlon', label: 'Center point (lat/long, NOTAM format)', value: latLonCompact(i.center), note: `${latLonDms(i.center)} · ${formatDDM(i.center)}` },
-    { id: 'radius', label: 'Radius (NM)', value: rText, note: 'Smallest circle around the flight area, rounded up to 0.1 NM (COA C.2).' },
+    { id: 'radius', label: 'Radius (NM)', value: rText, note: 'Smallest circle around the flight area and its buffer, rounded up to 0.1 NM (COA C.2).' },
     {
       id: 'alt',
       label: 'Altitude',
@@ -252,14 +253,19 @@ export function notamDraft(i: NotamInput): NotamDraft {
       value: i.end ? utcText(i.end) : '',
       note: i.end ? `${localText(i.end)} local` : '',
     },
-    { id: 'auth', label: 'Authorization (COA ID)', value: auth, note: i.path == null ? 'Run the checks to confirm the authorization path; shown for the COA.' : undefined },
+    {
+      id: 'auth',
+      label: 'Authorization (COA ID)',
+      value: auth,
+      note: `${i.path == null ? 'Run the checks to confirm the authorization path; shown for the COA. ' : ''}Flight Service seldom asks on the phone; the 1800wxbrief form does.`,
+    },
     { id: 'activity', label: 'Nature of activity', value: activity },
     { id: 'aircraft', label: 'Aircraft ID', value: i.state.aircraftId.trim(), note: `${i.aircraftName}. Use the FAA registration number of the primary aircraft.` },
     { id: 'contact', label: 'Contact', value: [name, phone].filter(Boolean).join(', ') },
   ];
 
   const script = [
-    `(D) NOTAM request: ${activity}.`,
+    `UAS (D) NOTAM request: ${activity}.`,
     `Pilot: ${name || '(name)'}, ${phone || '(phone)'}, Florida Forest Service.`,
     `Authorization: ${auth}.`,
     `Location: ${frd ? `${frd.text}, ${frd.distNm.toFixed(1)} NM from ${frd.nav.id} (${frd.nav.name}) on the ${pad(frd.radial, 3)} radial; ` : ''}${latLonCompact(i.center)} (${formatDDM(i.center)}).`,

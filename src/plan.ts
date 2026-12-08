@@ -142,7 +142,9 @@ export function planGeometry(plan: Plan): Geometry | null {
     groundRiskOverrideM: plan.groundRiskOverrideM,
   });
   const buffered = grow(flight, buffer.totalM);
-  const notam = plan.shape.kind === 'circle' ? { center: plan.shape.center, radiusM: plan.shape.radiusM } : enclosingCircle(flight);
+  // The NOTAM circle covers the flight area and its buffer (James, Dec 8 2026).
+  const notam =
+    plan.shape.kind === 'circle' ? { center: plan.shape.center, radiusM: plan.shape.radiusM + buffer.totalM } : enclosingCircle(buffered);
   return { flight, buffered, buffer, center: areaCenter(flight), notam };
 }
 

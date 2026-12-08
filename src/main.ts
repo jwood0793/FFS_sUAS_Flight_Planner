@@ -232,7 +232,8 @@ function renderArea() {
     : '';
   const notam = geo
     ? `<dt>NOTAM point</dt><dd>${geo.notam.center[1].toFixed(5)}, ${geo.notam.center[0].toFixed(5)}</dd>
-       <dt>NOTAM radius</dt><dd>${(Math.ceil(mToNm(geo.notam.radiusM) * 10) / 10).toFixed(1)} NM (${Math.round(mToFt(geo.notam.radiusM)).toLocaleString('en-US')} ft)</dd>`
+       <dt>NOTAM radius</dt><dd>${(Math.ceil(mToNm(geo.notam.radiusM) * 10) / 10).toFixed(1)} NM (${Math.round(mToFt(geo.notam.radiusM)).toLocaleString('en-US')} ft)</dd>
+       <dt></dt><dd>Covers the flight area and its buffer. Details to file are on the Tools tab.</dd>`
     : '';
   const pressed = (m: DrawMode) => String(mapView.mode === m);
   $('#tab-area').innerHTML = `
@@ -1281,17 +1282,19 @@ function renderNotam() {
       <label class="field">Aircraft FAA registration<input id="nt-ac" type="text" autocapitalize="characters" spellcheck="false" placeholder="FA3..." value="${esc(n.aircraftId)}" /></label>
       <label class="field">Extra activity details (optional)<input id="nt-rmk" type="text" placeholder="e.g. Fire mapping, Big Swamp Fire" value="${esc(n.remarks)}" /></label>
     </div>
+    <h3>Read out on the phone ${copyBtn('script', 'Copy all')}</h3>
+    <div class="row">
+      <a class="btn primary" href="tel:18009927433">Call Flight Service 1-800-WX-BRIEF</a>
+    </div>
+    <pre class="notam-pre">${esc(d.script)}</pre>
+    <p class="hint">Ask the briefer to file a UAS (D) NOTAM, then read this out. The NOTAM line in the COA, <a href="tel:18774876867">1-877-487-6867</a>, also takes them.</p>
+    <h3>Each value</h3>
     <table class="data notam-table">${rows}</table>
     ${others}
     <h3>About what the NOTAM will read ${copyBtn('preview')}</h3>
     <pre class="notam-pre">${esc(d.preview)}</pre>
-    <p class="hint">Flight Service writes the final text and adds the location code and NOTAM number.</p>
-    <h3>Phone call or paste ${copyBtn('script', 'Copy all')}</h3>
-    <pre class="notam-pre">${esc(d.script)}</pre>
-    <div class="row">
-      <a class="btn primary" href="https://www.1800wxbrief.com/" target="_blank" rel="noopener">Open 1800wxbrief.com</a>
-      <a class="btn" href="tel:18774876867">Call NOTAM FSS 1-877-487-6867</a>
-    </div>
+    <p class="hint">Flight Service writes the final text and adds the location code and NOTAM number.
+      To file online instead, use <a href="https://www.1800wxbrief.com/" target="_blank" rel="noopener">1800wxbrief.com</a> on a laptop; the phone site does not have the UAS form.</p>
     <label class="field">NOTAM number, once filed<input id="nt-no" type="text" placeholder="e.g. 12/345" value="${esc(plan.notamNumber)}" /></label>
     <p class="hint">Cancel the NOTAM when the flight is done or will not happen (COA C.3). This is the same box as on the Area tab; the NOTAM check on the Checks tab turns Clear once it is filled in.</p>
     <p class="hint" id="nt-status" role="status"></p>`;

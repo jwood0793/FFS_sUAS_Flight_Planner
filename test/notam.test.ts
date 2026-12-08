@@ -172,3 +172,18 @@ describe('NASR VOR builder', () => {
     expect(nav[1].varn).toBe(3);
   });
 });
+
+describe('NOTAM circle covers the buffer', () => {
+  it('adds the buffer to a circle and encloses a buffered polygon', async () => {
+    const { planGeometry, DEFAULT_PLAN } = await import('../src/plan');
+    const c: LonLat = [-82.2, 29.5];
+    const g = planGeometry({ ...structuredClone(DEFAULT_PLAN), shape: { kind: 'circle', center: c, radiusM: 500 } })!;
+    expect(g.notam.center).toEqual(c);
+    expect(g.notam.radiusM).toBeCloseTo(500 + g.buffer.totalM, 6);
+    const poly: LonLat[] = [[-82.2, 29.5], [-82.19, 29.5], [-82.19, 29.51], [-82.2, 29.51]];
+    const p = planGeometry({ ...structuredClone(DEFAULT_PLAN), shape: { kind: 'polygon', vertices: poly } })!;
+    for (const v of turf.coordAll(p.buffered)) {
+      expect(turf.distance(p.notam.center, v, { units: 'meters' })).toBeLessThanOrEqual(p.notam.radiusM + 0.01);
+    }
+  });
+});
