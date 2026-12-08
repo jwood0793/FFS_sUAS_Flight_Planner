@@ -26,18 +26,22 @@ The MVP has four sections, built in this order:
 
 | | Section | What it covers | Status |
 |---|---|---|---|
-| A | **Airspace and hazards** | Draw the flight area (circle, polygon or route corridor) with a SORA-style buffer and KML export; airspace class, UAS Facility Map ceilings, MTRs drawn at their published widths, special use airspace, TFRs including wildfire TFRs, COA airport and heliport standoff rings, nearby airports and strips, obstacles within 1 SM | Built; awaiting field test with live FAA data |
-| B | **Authorization check** | From area, altitude, VLOS or BVLOS, day or night and mission type: Part 107, COA, CoW, COA + CoW, or SGI / ATO COA needed. Crew and trainee rules, NOTAM requirement and 24 to 72 hour filing window, authorization expiry warnings | Built; awaiting review |
-| C | **Weather** | METAR/TAF and point forecast, wind and gusts at altitude, density altitude, visibility and cloud minimums, sunrise, sunset and twilight with night rules, smoke | Built; awaiting review |
-| D | **Pre-flight brief and risk assessment** | Guided brief (Big 3, mission, communications, safety), CoW 1-mile hazard checklist, aerial ignition and landowner items, 12-hazard risk assessment with separate air, ground and operational ratings, residual risk and approval level, crew acknowledgment, shareable brief | Built; awaiting review |
+| A | **Airspace and hazards** | Draw the flight area (circle, polygon or route corridor) with a SORA-style buffer and KML export; airspace class, UAS Facility Map ceilings, MTRs drawn at their published widths, special use airspace, TFRs including wildfire TFRs, COA airport and heliport standoff rings, nearby airports and strips, obstacles within 1 SM | On `main`; field-tested Dec 2026 |
+| B | **Authorization check** | From area, altitude, VLOS or BVLOS, day or night and mission type: Part 107, COA, CoW, COA + CoW, or SGI / ATO COA needed. Crew and trainee rules, NOTAM requirement and 24 to 72 hour filing window, authorization expiry warnings | On `main`; readings awaiting UAS program review |
+| C | **Weather** | METAR/TAF and point forecast, wind and gusts at altitude, density altitude, visibility and cloud minimums, sunrise, sunset and twilight with night rules, smoke | On `main`; verified live |
+| D | **Pre-flight brief and risk assessment** | Guided brief (Big 3, mission, communications, safety), CoW 1-mile hazard checklist, aerial ignition and landowner items, 12-hazard risk assessment with separate air, ground and operational ratings, residual risk and approval level, crew acknowledgment, shareable brief | On `main`; in field testing |
 
 Later phases, after the MVP: NOTAM helper, chain-of-command notifications, aerial ignition sphere calculator, battery planner, lost-link and emergency plan, crew currency and aircraft records (fed from Nova once FFS moves logging there in January 2027), and post-flight logging. The app supports Nova; it does not replace it.
+
+Also on `main` from the MVP list: crewed aircraft deconfliction, the Census population ground-risk hint, frequencies to monitor, coordinate entry and a manual altimeter tool (details below).
 
 The full scope and requirements are in the project's scope document (v0.8).
 
 ## Current status
 
-- **On `main`:** the app skeleton and the airspace and hazards module (section A), merged from [PR #1](https://github.com/jwood0793/FFS_sUAS_Flight_Planner/pull/1). It has 22 unit tests and was tested in a browser at phone and laptop sizes with sample data. Deployed to GitHub Pages ([PR #3](https://github.com/jwood0793/FFS_sUAS_Flight_Planner/pull/3)). The first field test on a phone (Dec 2026) found that tfr.faa.gov refuses requests from other websites and that the FAA's ArcGIS MTR layer has no VR routes. Both now come from the data job described below.
+As of December 2026 everything below is merged to `main` and live on GitHub Pages, with about 210 unit tests. Modules marked "in field testing" are being tried by FFS pilots; readings that need UAS program sign-off are listed in the `docs/*-interpretations.md` files.
+
+- **Airspace and hazards (section A):** draw a circle, polygon or route corridor; the app buffers it and checks class airspace, UAS Facility Map ceilings, MTRs at their published widths, special use airspace, TFRs, airport and heliport standoffs, nearby strips and obstacles. The first field test (Dec 2026) found that tfr.faa.gov refuses requests from other websites and that the FAA's ArcGIS MTR layer has no VR routes; both now come from the data job described below. Flight area radius is entered in nautical miles.
 
 - **Authorization check (section B):** `src/checks/authorization.ts` takes the mission and crew entered on the Area tab (mission type, VLOS/ELOS/BVLOS, day/twilight/night, closeness to a structure, pilot or trainee, VO, planned start, NOTAM number) plus the airspace results, and reports which path covers the flight: the COA, the CoW, COA + CoW, or Part 107, or that an ATO COA or SGI is needed. With "Pick for me" it recommends COA, then CoW, then Part 107. It applies the FFS NOTAM rule (required for every COA or CoW flight, optional under Part 107) with the COA C.1 filing window and the C.4 first-responder exception. Where the documents leave room for more than one reading, the reading used is listed in [docs/authorization-interpretations.md](docs/authorization-interpretations.md) for UAS program review.
 
@@ -48,7 +52,20 @@ The full scope and requirements are in the project's scope document (v0.8).
 - **Crewed aircraft deconfliction:** `src/checks/crewed.ts` takes what the crew knows about crewed aircraft on scene (none, fixed-wing, helicopters, both), whether the IC or designee has deconflicted the airspace, the separation plan, the ADS-B In source and other UAS nearby, plus Helo pins dropped on the map for helicopter work areas. It applies POL V.1.f to V.1.j (not alongside crewed aircraft outside emergencies; on emergencies an enforced TFR or IC deconfliction, and 2 NM from helicopters), the NWCG Fire Traffic Area clearance, CoW 34/35 ADS-B In and CoW 37 close-call reporting, and links a live ADS-B traffic map for situational awareness. It feeds risk hazard 1 and a Crewed aircraft section in the brief. Readings are listed in [docs/crewed-interpretations.md](docs/crewed-interpretations.md).
 
 - **Population under the area (ground risk):** `src/checks/population.ts` reads the 2020 Census grid for the flight area (or route corridor) and the buffered area and shows the highest and average residents per km², a head count and the SORA 2.5 density band. The highest density in the buffered area suggests the "Ground under the area" pick, which the pilot applies with one tap, and feeds risk hazard 6. Readings are listed in [docs/population-interpretations.md](docs/population-interpretations.md).
+- **Coordinate entry:** the "Go to coordinates" box on the Area tab takes decimal degrees, degrees and decimal minutes, or degrees minutes seconds (`src/geo/coords.ts`). A bare positive longitude is taken as West. It drops a pin and centers the map there.
+- **Altimeter tool:** on the Tools tab. Enter an altimeter setting (or take the nearest METAR) to convert between MSL and AGL and see density altitude. It uses only what the pilot enters; it does not read the device's GPS or barometer.
 - **Frequencies to monitor:** `src/checks/frequencies.ts` lists the radio frequencies near the flight area from the FAA NASR frequency file: CTAF/UNICOM, tower, ground and ATIS at nearby airports and heliports, the approach sector and low-altitude center frequencies that cover the area, ASOS/AWOS (with phone numbers), Flight Service outlets, MTR scheduling phones, and fixed fire frequencies (Air Guard, statewide air-to-air, flight following, 121.5). The brief's Communications section shows the key ones and asks for the incident air-to-ground channel on emergencies. Readings are listed in [docs/frequencies-interpretations.md](docs/frequencies-interpretations.md).
+
+## Using it in the field
+
+The screens are laid out for a phone held in one hand at the trailer, with gloves and bright sun in mind.
+
+- **Tabs:** Area (draw the flight area and enter mission and crew), Checks, Brief and Tools. **Run checks** and **KML** stay pinned at the bottom of the Area tab.
+- **Map size:** on phones the **Map** button in the header switches the map between half the screen, a small strip, and off. On laptops, and on tablets held upright that are 700 px or wider, the panel sits beside the map instead.
+- **Checks tab:** a "Needs attention" list at the top shows every result that is not Clear, worst first; tap one to jump to it. A row of jump buttons stays at the top as you scroll.
+- **Brief tab:** jump buttons for Next to do, Brief, Risk, Crew and Share, each with what's left. A section folds itself once it's done, and **Fold done** closes everything finished.
+- **Data age:** the header shows how long ago the checks ran (amber after an hour) and whether the device is online. The Checks tab says when TFRs and weather were pulled and whether the offline pack was used.
+- **Display:** the sun button in the header turns on **Sunlight** mode: black on white, heavier lines and larger text for a bright screen outdoors. The Tools tab also has Match device, Light and Dark, and a text size of Normal, Large or Larger. Larger text enlarges the panel only, not the map. Settings are kept on the device.
 
 ## Data sources
 
@@ -72,7 +89,7 @@ The app shows which source and FAA effective dates each check used, and warns wh
 
 ### Data job
 
-`scripts/fetch-data.mjs` runs in the Pages workflow on every deploy and every 15 minutes. It writes four files next to the app:
+`scripts/fetch-data.mjs` runs in the Pages workflow on every deploy and every 15 minutes. It writes these files next to the app:
 
 - `data/tfr.json`: all current TFR areas. The TFR check shows how long ago the list was pulled; it turns to caution after an hour and unknown after three hours, and always points to tfr.faa.gov for the final check.
 - `data/wx.json`: the latest METAR for each station and current TAFs for Florida, Georgia and Alabama (queried one state at a time). aviationweather.gov refuses browser requests from other sites, like tfr.faa.gov. The weather check uses the nearest station within 30 NM and shows how old the observation is.
@@ -114,7 +131,7 @@ src/geo/                  shapes, SORA-style buffer, MTR corridors, KML export
 src/data/                 FAA data loading, offline pack, TFRs, elevation
 src/checks/               one pure function per check; evaluate() runs them all
 src/brief/                pre-flight brief and risk assessment (pure)
-src/ui/, src/main.ts      map and screens
+src/ui/, src/main.ts      map, screens, brief view and display settings
 test/                     unit tests
 ```
 
