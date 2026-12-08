@@ -100,6 +100,27 @@ export function readyChip(r: Readiness): [string, string] {
 
 /** Which collapsible parts the pilot has open, kept across re-renders. */
 const openParts = new Set<string>(['risk-summary']);
+/** Each section's status at the last render, so a section folds itself when it becomes Done. */
+const lastSectionStatus = new Map<string, SectionStatus>();
+type SectionStatus = 'stop' | 'todo' | 'done';
+
+export function sectionStatus(s: BriefSection): { status: SectionStatus; todo: number } {
+  const todo = s.items.filter((i) => i.status === 'todo' && !i.optional).length;
+  const stop = s.items.some((i) => i.status === 'stop');
+  return { status: stop ? 'stop' : todo ? 'todo' : 'done', todo };
+}
+
+/**
+ * Whether a section's card should be open. Sections with work left stay open.
+ * A section the pilot just finished folds itself so the next one moves up;
+ * a section that was already done stays however the pilot left it.
+ */
+export function sectionOpen(id: string, status: SectionStatus, prev: SectionStatus | undefined, open: Set<string>): boolean {
+  const key = `sec-${id}`;
+  if (status !== 'done') return true;
+  if (prev && prev !== 'done') open.delete(key);
+  return open.has(key);
+}
 
 function itemHtml(b: BriefState, it: BriefItem): string {
   const [cls, word] = ITEM_CHIP[it.status];
@@ -125,12 +146,12 @@ function itemHtml(b: BriefState, it: BriefItem): string {
 }
 
 function sectionHtml(b: BriefState, s: BriefSection): string {
-  const todo = s.items.filter((i) => i.status === 'todo' && !i.optional).length;
-  const stop = s.items.some((i) => i.status === 'stop');
-  const [cls, word] = stop ? ['stop', 'No-go'] : todo ? ['caution', `${todo} to do`] : ['clear', 'Done'];
+  const { status, todo } = sectionStatus(s);
+  const [cls, word] = status === 'stop' ? ['stop', 'No-go'] : todo ? ['caution', `${todo} to do`] : ['clear', 'Done'];
   const key = `sec-${s.id}`;
-  const open = openParts.has(key) || stop || todo > 0;
-  return `<details class="card" data-part="${key}" ${open ? 'open' : ''}>
+  const open = sectionOpen(s.id, status, lastSectionStatus.get(s.id), openParts);
+  lastSectionStatus.set(s.id, status);
+  return `<details class="card" id="brief-${key}" data-part="${key}" ${open ? 'open' : ''}>
     <summary><div class="card-head"><span class="chip ${cls}">${word}</span>
       <div><div class="card-title">${esc(s.title)}</div>${s.note ? `<div class="card-sum">${esc(s.note)}</div>` : ''}</div>
       <button class="why" data-rules="${s.rules.join(',')}" aria-label="Rules behind ${esc(s.title)}">Why?</button></div></summary>
@@ -230,7 +251,7 @@ function riskHtml(b: BriefState, risk: RiskAssessment, m: BriefModel): string {
   const g = (k: Group) => `<div class="grp"><div class="sub">${GROUP_LABEL[k]}</div>${chip(risk.groups[k])}</div>`;
   const left = risk.hazards.filter((h) => !h.scored).length;
   return `
-    <h2>Risk assessment <button class="why" data-rules="FFS-risk,SORA-groups,POL-III">Why?</button></h2>
+    <h2 id="brief-risk">Risk assessment <button class="why" data-rules="FFS-risk,SORA-groups,POL-III">Why?</button></h2>
     <label class="field">Ground under the area (ground risk)
       <select data-text="ground">${[['', 'Pick one'] as [string, string], ...(Object.entries(GROUND_LABEL) as [GroundType, string][])]
         .map(([k, t]) => `<option value="${k}" ${k === b.ground ? 'selected' : ''}>${esc(t)}</option>`)
@@ -264,7 +285,7 @@ function acksHtml(b: BriefState, ready: Readiness): string {
     .map((a, i) => `<li>${esc(a.name)} (${esc(a.role)}), ${esc(new Date(a.at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }))} <button class="btn small" data-unack="${i}" aria-label="Remove ${esc(a.name)}">Remove</button></li>`)
     .join('');
   return `
-    <h2>Crew acknowledgment <button class="why" data-rules="CoW-28,OG-1,POL-V2b4">Why?</button></h2>
+    <h2 id="brief-crew">Crew acknowledgment <button class="why" data-rules="CoW-28,OG-1,POL-V2b4">Why?</button></h2>
     <p class="hint">Each crew member confirms they heard the brief and the risk assessment. If the plan or a score changes afterward, the crew must acknowledge again. Reassess in flight when wind, smoke or traffic changes.</p>
     ${b.acks.length && !ready.acksFresh ? '<div class="banner caution">The plan or risk changed since these acknowledgments. Brief the crew again.</div>' : ''}
     ${list ? `<ul class="acks">${list}</ul>` : ''}
@@ -298,20 +319,36 @@ export function renderBriefTab(root: HTMLElement, d: BriefDeps) {
   const [cls] = readyChip(ready);
   const firstSections = sections.filter((s) => s.id !== 'land');
   const land = sections.find((s) => s.id === 'land');
+  const secTodo = sections.reduce((n, s) => n + (sectionStatus(s).status === 'done' ? 0 : 1), 0);
+  const secStop = sections.some((s) => sectionStatus(s).status === 'stop');
+  const hzLeft = ctx.risk.hazards.filter((h) => !h.scored).length;
+  const crewState = !b.acks.length ? 'none' : ready.acksFresh ? 'ok' : 'stale';
+  const n = (v: number | string, k = '') => `<span class="jump-n ${k}">${v}</span>`;
+  const jump = (target: string, label: string, badge = '') => `<button class="jump-btn" data-jump="${target}">${esc(label)}${badge ? ` ${badge}` : ''}</button>`;
+  // The first section with work left, so the pilot can go straight to the next job.
+  const nextSec = sections.find((s) => sectionStatus(s).status !== 'done');
   root.innerHTML = `
     <div class="banner ${cls === 'clear' ? 'clear' : cls}">${esc(ready.headline)}</div>
+    <nav class="jump" aria-label="Jump to part of the brief">
+      ${nextSec ? jump(`brief-sec-${nextSec.id}`, 'Next to do') : ''}
+      ${jump('brief-top', 'Brief', secTodo ? n(secTodo, secStop ? 'stop' : '') : n('✓', 'done'))}
+      ${jump('brief-risk', 'Risk', hzLeft ? n(hzLeft) : n('✓', 'done'))}
+      ${jump('brief-crew', 'Crew', crewState === 'ok' ? n(b.acks.length, 'done') : crewState === 'stale' ? n('!', 'stop') : '')}
+      ${jump('brief-share-h', 'Share')}
+      <button class="jump-btn" data-fold-done="1">Fold done</button>
+    </nav>
     ${
       ready.blockers.length + ready.missing.length
         ? `<details class="card" data-part="missing" ${openParts.has('missing') ? 'open' : ''}><summary><div class="card-title">What's left (${ready.blockers.length + ready.missing.length})</div></summary>
           <ul class="findings">${ready.blockers.map((m) => `<li class="stop">${esc(m)}</li>`).join('')}${ready.missing.map((m) => `<li class="caution">${esc(m)}</li>`).join('')}</ul></details>`
         : ''
     }
-    <h2>Pre-flight brief <button class="why" data-rules="OG-1">Why?</button></h2>
+    <h2 id="brief-top">Pre-flight brief <button class="why" data-rules="OG-1">Why?</button></h2>
     ${firstSections.map((s) => sectionHtml(b, s)).join('')}
     ${land ? sectionHtml(b, land) : ''}
     ${riskHtml(b, ctx.risk, d.model)}
     ${acksHtml(b, ready)}
-    <h2>Share and record</h2>
+    <h2 id="brief-share-h">Share and record</h2>
     <div class="row">
       <button class="btn" id="brief-share">Share or copy brief</button>
       <button class="btn" id="brief-dl">Download brief</button>
@@ -330,6 +367,22 @@ function bind(root: HTMLElement, d: BriefDeps) {
     d.save();
     d.rerender();
   };
+  root.querySelectorAll<HTMLButtonElement>('[data-jump]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      const el = root.querySelector<HTMLElement>(`#${btn.dataset.jump}`);
+      if (el instanceof HTMLDetailsElement) el.open = true;
+      el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }),
+  );
+  // Close every finished section and every scored hazard (and the open helpers), leaving work still to do.
+  root.querySelector('[data-fold-done]')?.addEventListener('click', () => {
+    const m = d.model!;
+    for (const s of m.sections) if (sectionStatus(s).status === 'done') openParts.delete(`sec-${s.id}`);
+    for (const h of m.ctx.risk.hazards) if (h.scored) openParts.delete(`hz-${h.def.id}`);
+    openParts.delete('risk-matrix');
+    openParts.delete('missing');
+    d.rerender();
+  });
   root.querySelectorAll<HTMLDetailsElement>('details[data-part]').forEach((el) =>
     el.addEventListener('toggle', () => (el.open ? openParts.add(el.dataset.part!) : openParts.delete(el.dataset.part!))),
   );
