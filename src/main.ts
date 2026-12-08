@@ -314,7 +314,8 @@ function renderArea() {
       <label class="field">Planned duration (min)<input id="duration" type="number" inputmode="numeric" min="5" max="1440" step="5" value="${plan.durationMin}" /></label>
       ${select('choice', 'Authorization', plan.authChoice, [['auto', 'Pick for me'], ['coa', 'COA'], ['cow', 'CoW'], ['coa+cow', 'COA + CoW'], ['part107', 'Part 107']])}
       <label class="field">NOTAM number, once filed<input id="notam-no" type="text" placeholder="e.g. 12/345" value="${esc(plan.notamNumber)}" /></label>
-    </div>`)}
+    </div>
+    <label class="check"><input type="checkbox" id="notam-filed" ${plan.notamFiled ? 'checked' : ''} /> NOTAM filed (the NOTAM check passes; the number is optional)</label>`)}
     ${fold('crewed', 'Crewed aircraft <button class="why" data-rules="POL-V1f,POL-V1j,PMS515-FTA,CoW-34">Why?</button>', plan.crewed.onScene ? esc(ON_SCENE_LABEL[plan.crewed.onScene]) : 'Not asked yet', `
     <div class="grid2">
       ${select('c-onscene', 'Crewed aircraft working the area', plan.crewed.onScene, [['', 'Not asked yet'], ...(Object.entries(ON_SCENE_LABEL) as [string, string][])])}
@@ -490,7 +491,15 @@ function renderArea() {
   onAircraft('#ac-da', (v) => edited({ maxDensityAltFt: Math.max(1000, Number(v) || plan.aircraft.maxDensityAltFt) }));
   onAircraft('#ac-ip', (v) => edited({ ipRating: v === 'yes' ? plan.aircraft.ipRating || 'rated' : '' }));
   onMission('#choice', (v) => (plan.authChoice = v as Plan['authChoice']));
-  onMission('#notam-no', (v) => (plan.notamNumber = v.trim()));
+  onMission('#notam-no', (v) => {
+    plan.notamNumber = v.trim();
+    if (plan.notamNumber) plan.notamFiled = true;
+  });
+  $('#notam-filed').addEventListener('change', (e) => {
+    plan.notamFiled = (e.target as HTMLInputElement).checked;
+    savePlan();
+    renderChecks();
+  });
   onMission('#c-onscene', (v) => (plan.crewed.onScene = v as Plan['crewed']['onScene']));
   onMission('#c-decon', (v) => (plan.crewed.deconflicted = v === 'yes'));
   onMission('#c-sep', (v) => (plan.crewed.separation = v as Plan['crewed']['separation']));
@@ -1295,8 +1304,9 @@ function renderNotam() {
     <pre class="notam-pre">${esc(d.preview)}</pre>
     <p class="hint">Flight Service writes the final text and adds the location code and NOTAM number.
       To file online instead, use <a href="https://www.1800wxbrief.com/" target="_blank" rel="noopener">1800wxbrief.com</a> on a laptop; the phone site does not have the UAS form.</p>
-    <label class="field">NOTAM number, once filed<input id="nt-no" type="text" placeholder="e.g. 12/345" value="${esc(plan.notamNumber)}" /></label>
-    <p class="hint">Cancel the NOTAM when the flight is done or will not happen (COA C.3). This is the same box as on the Area tab; the NOTAM check on the Checks tab turns Clear once it is filled in.</p>
+    <label class="check"><input type="checkbox" id="nt-filed" ${plan.notamFiled ? 'checked' : ''} /> NOTAM filed</label>
+    <label class="field">NOTAM number, once filed (optional)<input id="nt-no" type="text" placeholder="e.g. 12/345" value="${esc(plan.notamNumber)}" /></label>
+    <p class="hint">Cancel the NOTAM when the flight is done or will not happen (COA C.3). These are the same as on the Area tab; the NOTAM check on the Checks tab turns Clear once the box is ticked.</p>
     <p class="hint" id="nt-status" role="status"></p>`;
   const values: Record<string, string> = Object.fromEntries(d.fields.map((f) => [f.id, f.value]));
   values.preview = d.preview;
@@ -1324,7 +1334,16 @@ function renderNotam() {
   bind('#nt-phone', (v) => (n.contactPhone = v.trim()));
   bind('#nt-ac', (v) => (n.aircraftId = v.trim().toUpperCase()));
   bind('#nt-rmk', (v) => (n.remarks = v.trim()));
-  bind('#nt-no', (v) => (plan.notamNumber = v.trim()));
+  bind('#nt-no', (v) => {
+    plan.notamNumber = v.trim();
+    if (plan.notamNumber) plan.notamFiled = true;
+  });
+  root.querySelector<HTMLInputElement>('#nt-filed')?.addEventListener('change', (e) => {
+    plan.notamFiled = (e.target as HTMLInputElement).checked;
+    savePlan();
+    renderArea();
+    renderChecks();
+  });
 }
 
 // ---------- Data tab ----------

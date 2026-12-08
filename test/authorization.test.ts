@@ -160,6 +160,16 @@ describe('crew rules', () => {
 });
 
 describe('NOTAM', () => {
+  it('passes when the NOTAM filed box is ticked, with or without a number', () => {
+    const late = card(checkAuthorization(input({ flightStart: hours(12), notamFiled: true }), classG), 'auth-notam');
+    expect(late.status).toBe('clear');
+    expect(late.summary).toMatch(/^NOTAM filed\./);
+    const routine = card(checkAuthorization(input({ flightStart: hours(48), notamFiled: true }), classG), 'auth-notam');
+    expect(routine.status).toBe('clear');
+    expect(card(checkAuthorization(input({ flightStart: hours(48), notamFiled: true, notamNumber: '12/345' }), classG), 'auth-notam').summary).toContain('filed as 12/345');
+    expect(card(checkAuthorization(input({ flightStart: hours(48), notamFiled: false }), classG), 'auth-notam').status).toBe('caution');
+  });
+
   it('is optional under Part 107', () => {
     const r = checkAuthorization(input({ choice: 'part107' }), classG);
     expect(r.notam).toBe('optional');

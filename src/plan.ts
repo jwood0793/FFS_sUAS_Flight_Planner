@@ -43,6 +43,8 @@ export interface Plan {
   durationMin: number;
   aircraft: AircraftLimits;
   notamNumber: string;
+  /** NOTAM filed box on the Area tab. */
+  notamFiled: boolean;
   authChoice: PathChoice;
   /** Pre-flight brief and risk assessment (scope section D). */
   brief: BriefState;
@@ -75,6 +77,7 @@ export const DEFAULT_PLAN: Plan = {
   durationMin: 60,
   aircraft: { ...DEFAULT_AIRCRAFT },
   notamNumber: '',
+  notamFiled: false,
   authChoice: 'auto',
   brief: structuredClone(DEFAULT_BRIEF),
   crewed: structuredClone(DEFAULT_CREWED),
@@ -118,6 +121,7 @@ export function authInput(plan: Plan, geo: Geometry | null, now = new Date()): A
     hasVO: plan.hasVO,
     flightStart: start && !Number.isNaN(start.getTime()) ? start : null,
     notamNumber: plan.notamNumber,
+    notamFiled: plan.notamFiled,
     choice: plan.authChoice,
     notam: geo ? geo.notam : null,
     now,
