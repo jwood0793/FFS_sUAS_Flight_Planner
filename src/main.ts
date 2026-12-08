@@ -28,6 +28,7 @@ import { parseAltimeterSetting, altimeterReport, nearestAltimeter, settingErrorF
 import { groundElevation } from './data/elevation';
 import { cToF } from './weather/physics';
 import { STATION_RANGE_NM } from './checks/weather';
+import { loadDisplay, saveDisplay, applyDisplay, toggleSun, setTheme, THEME_LABEL, TEXT_LABEL, type Display, type Theme, type TextSize } from './ui/display';
 
 const STORE_KEY = 'ffs-plan-v1';
 
@@ -90,6 +91,46 @@ function showTab(name: string) {
   if (name === 'brief') renderBrief();
 }
 document.querySelectorAll<HTMLButtonElement>('.tabs button').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab!)));
+
+// ---------- Display: theme, sunlight mode, text size ----------
+let display: Display = loadDisplay();
+function useDisplay(d: Display) {
+  display = d;
+  saveDisplay(d);
+  applyDisplay(d);
+  const sun = $('#sun-btn');
+  sun.setAttribute('aria-pressed', String(d.theme === 'sun'));
+  sun.title = d.theme === 'sun' ? 'Sunlight mode is on. Tap to turn it off.' : 'Sunlight mode: high contrast, larger text';
+  renderDisplaySettings();
+  // The panel may have changed size with the text scale.
+  requestAnimationFrame(() => mapView?.map.invalidateSize());
+}
+$('#sun-btn').addEventListener('click', () => useDisplay(toggleSun(display)));
+matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => applyDisplay(display));
+
+function displaySettingsHtml(): string {
+  const seg = (attr: string, cur: string, labels: Record<string, string>, cls = '') =>
+    `<div class="seg ${cls}">${Object.entries(labels)
+      .map(([k, t]) => `<button class="btn" type="button" data-${attr}="${k}" aria-pressed="${k === cur}">${esc(t)}</button>`)
+      .join('')}</div>`;
+  return `<h2>Display</h2>
+    <p class="hint">Sunlight is black on white with heavier lines and larger text, for a bright screen outdoors. The sun button at the top turns it on and off.</p>
+    ${seg('theme', display.theme, THEME_LABEL)}
+    <h3>Text size</h3>
+    ${seg('textsize', display.text, TEXT_LABEL, 'seg3')}
+    ${display.theme === 'sun' && display.text === 'normal' ? '<p class="hint">Sunlight mode shows Normal text at the Large size.</p>' : ''}`;
+}
+function renderDisplaySettings() {
+  const el = document.getElementById('display-settings');
+  if (!el) return;
+  el.innerHTML = displaySettingsHtml();
+  el.querySelectorAll<HTMLButtonElement>('[data-theme]').forEach((b) =>
+    b.addEventListener('click', () => useDisplay(setTheme(display, b.dataset.theme as Theme))),
+  );
+  el.querySelectorAll<HTMLButtonElement>('[data-textsize]').forEach((b) =>
+    b.addEventListener('click', () => useDisplay({ ...display, text: b.dataset.textsize as TextSize })),
+  );
+}
 
 // ---------- Map size (phones and upright tablets) ----------
 type MapSize = 'half' | 'small' | 'off';
@@ -1146,6 +1187,7 @@ async function renderData() {
       </table>`
     : '';
   body.innerHTML = `
+    <div id="display-settings"></div>
     <h2>Altimeter <button class="why inline" data-rules="FAA-altimeter,CFR-107.51" aria-label="How the altimeter numbers are worked out">Why?</button></h2>
     <div id="alt-tool"></div>
     <h2>Offline data pack</h2>
@@ -1176,6 +1218,7 @@ async function renderData() {
     </dl>
   `;
   bindWhy(body);
+  renderDisplaySettings();
   renderAltimeter();
   document.getElementById('dl-pack')?.addEventListener('click', async (e) => {
     const btn = e.target as HTMLButtonElement;
@@ -1196,6 +1239,7 @@ async function renderData() {
 }
 
 // ---------- Start ----------
+useDisplay(display);
 recompute(!!plan.shape);
 if (plan.mark) mapView.setMark(plan.mark.at, 'Entered point', !plan.shape);
 renderArea();
