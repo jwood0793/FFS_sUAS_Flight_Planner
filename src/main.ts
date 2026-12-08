@@ -8,6 +8,7 @@ import { AIRCRAFT_PRESETS, preset } from './weather/aircraft';
 import { checkAuthorization, PATH_LABEL } from './checks/authorization';
 import { ON_SCENE_LABEL, SEPARATION_LABEL, ADSB_LABEL, ftaApplies } from './checks/crewed';
 import { fieldReferenceHtml } from './ui/fieldRef';
+import { ALTIMETER_HELP } from './ui/help';
 import { worst } from './checks/types';
 import { isComplete, type LonLat } from './geo/shapes';
 import { toKml } from './geo/kml';
@@ -1196,7 +1197,7 @@ async function renderData() {
     : '';
   body.innerHTML = `
     <div id="display-settings"></div>
-    <h2>Altimeter <button class="why inline" data-rules="FAA-altimeter,CFR-107.51" aria-label="How the altimeter numbers are worked out">Why?</button></h2>
+    <h2>Altimeter <button class="why inline" id="alt-help" aria-label="How to use the altimeter tool">Help</button> <button class="why inline" data-rules="FAA-altimeter,CFR-107.51" aria-label="How the altimeter numbers are worked out">Why?</button></h2>
     <div id="alt-tool"></div>
     <h2>Field reference</h2>
     <p class="hint">Emergency steps and incident aviation basics. FFS policy first; NWCG fills the gaps.</p>
@@ -1229,6 +1230,12 @@ async function renderData() {
     </dl>
   `;
   bindWhy(body);
+  document.getElementById('alt-help')?.addEventListener('click', () => {
+    $('#rule-body').innerHTML = ALTIMETER_HELP;
+    const dlg = $('#rule-dialog') as HTMLDialogElement;
+    dlg.showModal();
+    dlg.scrollTop = 0;
+  });
   renderDisplaySettings();
   renderAltimeter();
   document.getElementById('dl-pack')?.addEventListener('click', async (e) => {
