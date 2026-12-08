@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { parseCsv, nasrCycle } from './mtr-parse.mjs';
-import { buildFrequencies, FREQ_VERSION } from './freq-parse.mjs';
+import { buildFrequencies, buildNavaids, FREQ_VERSION } from './freq-parse.mjs';
 
 const PLACES = [
   ['Gainesville Rgnl', 29.69, -82.272],
@@ -28,15 +28,16 @@ const url = 'https://nfdc.faa.gov/webContent/28DaySub/extra/' + cycle.fileName;
 const res = await fetch(url);
 if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
 writeFileSync(join(work, 'z.zip'), Buffer.from(await res.arrayBuffer()));
-execFileSync('unzip', ['-o', '-q', '-j', join(work, 'z.zip'), 'FRQ.csv', 'AWOS.csv', '-d', work]);
+execFileSync('unzip', ['-o', '-q', '-j', join(work, 'z.zip'), 'FRQ.csv', 'AWOS.csv', 'NAV_BASE.csv', '-d', work]);
 const read = (f) => parseCsv(readFileSync(join(work, f), 'latin1'));
 const { stats, ...data } = buildFrequencies({ frq: read('FRQ.csv'), awos: read('AWOS.csv') });
-const out = { version: FREQ_VERSION, cycle: cycle.id, effective: cycle.effective, source: url, generatedAt: new Date().toISOString(), ...data };
+const nav = buildNavaids(read('NAV_BASE.csv'));
+const out = { version: FREQ_VERSION, cycle: cycle.id, effective: cycle.effective, source: url, generatedAt: new Date().toISOString(), ...data, nav };
 const json = JSON.stringify(out);
 writeFileSync(process.argv[2] ?? 'freq.json', json);
 
 const notice = (msg) => console.log('::notice::' + msg.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A'));
-notice(`freq.json ${(json.length / 1e3).toFixed(0)} kB (${(gzipSync(json).length / 1e3).toFixed(0)} kB gzip): ${JSON.stringify(stats)}`);
+notice(`freq.json ${(json.length / 1e3).toFixed(0)} kB (${(gzipSync(json).length / 1e3).toFixed(0)} kB gzip): ${JSON.stringify({ ...stats, vors: nav.length })}`);
 
 const nm = (a, b, c, d) => {
   const r = Math.PI / 180;
@@ -55,6 +56,7 @@ for (const [name, lat, lon] of PLACES) {
     ...near(data.sites, 6, 15).map(({ s, d }) => `${s.id} ${s.name} ${d.toFixed(1)} NM ${s.twr || 'non-towered'}: ${s.f.map((x) => `${x[0]} ${x[1]}${x[2] ? ` (${x[2]})` : ''}`).join(', ')}`),
     ...near(data.wx, 3, 30).map(({ s, d }) => `WX ${s.id} ${s.type} ${s.f} ${s.phone} ${d.toFixed(1)} NM`),
     ...near(data.center, 2, 80).map(({ s, d }) => `CTR ${s.name} ${s.artcc} ${d.toFixed(1)} NM: ${s.f.map((x) => x.join(' ')).join(', ')}`),
+    ...near(nav, 2, 60).map(({ s, d }) => `VOR ${s.id} ${s.type} ${s.name} var ${s.varn} ${d.toFixed(1)} NM`),
     ...near(data.fss, 2, 80).map(({ s, d }) => `FSS ${s.name} ${s.fss} ${s.f} ${d.toFixed(1)} NM`),
   ];
   notice(`${name}:\n${lines.join('\n')}`);

@@ -57,7 +57,8 @@ export function grow(area: Area, meters: number): Area {
 }
 
 /**
- * Smallest point + radius that encloses the area (approximate). COA C.2 asks for
+ * Smallest point + radius that encloses the area (approximate; the plan passes
+ * the buffered area, so the NOTAM covers the buffer too). COA C.2 asks for
  * the NOTAM area as a point and the minimum radius needed for the operation.
  * Uses the bounding-box center refined toward the farthest vertex (a simple
  * enclosing-circle heuristic that is never smaller than needed).

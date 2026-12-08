@@ -16,7 +16,7 @@ import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseCsv, buildMtrFeatures, nasrCycle } from './mtr-parse.mjs';
-import { buildFrequencies, FREQ_VERSION } from './freq-parse.mjs';
+import { buildFrequencies, buildNavaids, FREQ_VERSION } from './freq-parse.mjs';
 import { buildPopulation, readPopFile, tigerBlocks, POP_VERSION } from './pop-parse.mjs';
 
 const TFR_WFS_URL =
@@ -141,7 +141,7 @@ async function mtr() {
 }
 
 /** Files taken from the NASR CSV zip. */
-const NASR_FILES = ['MTR_BASE.csv', 'MTR_PT.csv', 'MTR_WDTH.csv', 'MTR_AGY.csv', 'FRQ.csv', 'AWOS.csv'];
+const NASR_FILES = ['MTR_BASE.csv', 'MTR_PT.csv', 'MTR_WDTH.csv', 'MTR_AGY.csv', 'FRQ.csv', 'AWOS.csv', 'NAV_BASE.csv'];
 let nasrWork = null;
 let nasrDir = null;
 
@@ -189,6 +189,8 @@ async function freq() {
     const read = (f) => parseCsv(readFileSync(join(work, f), 'latin1'));
     const { stats, ...data } = buildFrequencies({ frq: read('FRQ.csv'), awos: read('AWOS.csv') });
     if (stats.sites < 500) throw new Error(`only ${stats.sites} airports with frequencies parsed`);
+    const nav = buildNavaids(read('NAV_BASE.csv'));
+    if (nav.length < 20) throw new Error(`only ${nav.length} VORs parsed`);
     write('freq.json', {
       version: FREQ_VERSION,
       cycle: cycle.id,
@@ -196,15 +198,16 @@ async function freq() {
       source: NASR_BASE_URL + cycle.fileName,
       generatedAt: new Date().toISOString(),
       ...data,
+      nav,
     });
-    console.log(`freq.json: cycle ${cycle.id}, ${stats.sites} airports, ${stats.wx} ASOS/AWOS, ${stats.center} center sites, ${stats.fss} FSS outlets (${stats.kept} of ${stats.rows} rows kept)`);
+    console.log(`freq.json: cycle ${cycle.id}, ${nav.length} VORs, ${stats.sites} airports, ${stats.wx} ASOS/AWOS, ${stats.center} center sites, ${stats.fss} FSS outlets (${stats.kept} of ${stats.rows} rows kept)`);
   } catch (e) {
     const msg = String(e?.message ?? e);
     if (prev?.sites) {
       write('freq.json', { ...prev, error: `Could not load NASR cycle ${cycle.id}: ${msg}` });
       console.warn(`freq.json: NASR load failed (${msg}); kept cycle ${prev.cycle}`);
     } else {
-      write('freq.json', { version: FREQ_VERSION, cycle: null, effective: null, sites: [], wx: [], center: [], fss: [], error: msg });
+      write('freq.json', { version: FREQ_VERSION, cycle: null, effective: null, sites: [], wx: [], center: [], fss: [], nav: [], error: msg });
       console.error(`freq.json: NASR load failed (${msg}) and no earlier copy`);
     }
   }

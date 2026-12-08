@@ -501,6 +501,12 @@ function crewCard(i: AuthInput): CheckResult {
   };
 }
 
+const HELPER: Finding = {
+  status: 'clear',
+  text: 'The NOTAM helper on the Tools tab fills in the center point (VOR fix/radial/distance and lat/long), radius, altitude, times and contact, ready for 1800wxbrief.com or the phone call.',
+  link: { href: '#tool:notam-tool', label: 'Open the NOTAM helper' },
+};
+
 function notamCard(i: AuthInput, path: PathId | null): CheckResult {
   const base = { id: 'auth-notam', title: 'NOTAM', rules: ['FFS-NOTAM', 'COA-C1', 'COA-C2', 'COA-C3', 'COA-C4'] };
   const findings: Finding[] = [];
@@ -511,7 +517,7 @@ function notamCard(i: AuthInput, path: PathId | null): CheckResult {
       ...base,
       status: 'clear',
       summary: filed ? `Optional under Part 107; filed as ${filed}.` : 'Optional under Part 107 (FFS rule).',
-      findings: [{ status: 'clear', text: 'FFS files a NOTAM for every COA or CoW flight. Under Part 107 it is optional.' }],
+      findings: [{ status: 'clear', text: 'FFS files a NOTAM for every COA or CoW flight. Under Part 107 it is optional.' }, HELPER],
     };
   }
   const required = path ? 'Required: FFS files a (D) NOTAM for every COA or CoW flight.' : 'Required if the flight goes ahead under the COA or CoW.';
@@ -567,6 +573,7 @@ function notamCard(i: AuthInput, path: PathId | null): CheckResult {
       findings.unshift({ status: 'caution', text: window });
     }
   }
+  findings.push(HELPER);
   findings.push({ status: 'clear', text: 'Cancel the NOTAM when operations are done or will not happen (COA C.3).' });
   return { ...base, status, summary: path ? summary : `${required} ${summary}`, findings };
 }

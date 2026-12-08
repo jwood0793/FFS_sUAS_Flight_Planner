@@ -375,3 +375,13 @@ button.linkish { background: none; border: 0; padding: 4px 0; font: inherit; col
 #tab-brief h2[id], #tab-brief details.card { scroll-margin-top: 64px; }
 .jump-n.done { background: var(--clear-bg); color: var(--clear); }
 .jump-n.stop { background: var(--stop-bg); color: var(--stop); }
+
+/* NOTAM filing helper (Tools tab) */
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+.muted { color: var(--muted); }
+table.notam-table th { width: 32%; font-weight: 600; color: var(--muted); }
+table.notam-table td:last-child { width: 1%; white-space: nowrap; }
+table.notam-table .btn.small { margin-left: 0; }
+pre.notam-pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin: 6px 0; }
+h3 .btn.small { margin-left: 8px; }
+a.btn { text-decoration: none; display: inline-flex; align-items: center; }
