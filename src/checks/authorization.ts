@@ -33,6 +33,8 @@ export interface AuthInput {
   flightStart: Date | null;
   /** NOTAM number once filed; blank if not filed. */
   notamNumber: string;
+  /** "NOTAM filed" box ticked on the Area tab (a number is not needed for the check to pass). */
+  notamFiled?: boolean;
   choice: PathChoice;
   notam: { center: LonLat; radiusM: number } | null;
   now: Date;
@@ -510,13 +512,15 @@ const HELPER: Finding = {
 function notamCard(i: AuthInput, path: PathId | null): CheckResult {
   const base = { id: 'auth-notam', title: 'NOTAM', rules: ['FFS-NOTAM', 'COA-C1', 'COA-C2', 'COA-C3', 'COA-C4'] };
   const findings: Finding[] = [];
-  const filed = i.notamNumber.trim();
+  const number = i.notamNumber.trim();
+  const filed = !!i.notamFiled || !!number;
+  const filedText = number ? `filed as ${number}` : 'filed';
 
   if (path === 'part107') {
     return {
       ...base,
       status: 'clear',
-      summary: filed ? `Optional under Part 107; filed as ${filed}.` : 'Optional under Part 107 (FFS rule).',
+      summary: filed ? `Optional under Part 107; ${filedText}.` : 'Optional under Part 107 (FFS rule).',
       findings: [{ status: 'clear', text: 'FFS files a NOTAM for every COA or CoW flight. Under Part 107 it is optional.' }, HELPER],
     };
   }
@@ -535,7 +539,7 @@ function notamCard(i: AuthInput, path: PathId | null): CheckResult {
   let summary: string;
   if (filed) {
     status = 'clear';
-    summary = `Filed: ${filed}. Cancel it when the flight is done or will not happen (COA C.3).`;
+    summary = `NOTAM ${filedText}. Cancel it when the flight is done or will not happen (COA C.3).`;
   } else if (i.mission === 'emergency') {
     status = 'caution';
     summary = 'Emergency response: file as soon as practical before flight (COA C.4).';
