@@ -56,6 +56,18 @@ export interface FreqFss {
   f: string;
 }
 
+/** A VOR, VOR/DME or VORTAC, for fix/radial/distance (NOTAM helper). */
+export interface FreqNav {
+  id: string;
+  type: string;
+  name: string;
+  city: string;
+  lat: number;
+  lon: number;
+  /** Magnetic variation the station's radials use, degrees; east positive, west negative. */
+  varn: number;
+}
+
 export interface FreqFile {
   version?: number;
   cycle: string | null;
@@ -66,6 +78,8 @@ export interface FreqFile {
   wx: FreqWx[];
   center: FreqCenter[];
   fss: FreqFss[];
+  /** VORs (file version 2 and later). */
+  nav?: FreqNav[];
   error?: string;
 }
 

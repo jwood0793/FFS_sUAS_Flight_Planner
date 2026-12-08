@@ -10,11 +10,15 @@
 //
 // Only civil VHF voice frequencies (118.000 to 136.975 MHz, less 121.5) are kept: UHF
 // military and VHF low band need radios crews don't carry, and navaids are not
-// voice. Procedure-specific rows (STARs, DPs) and 121.5 are dropped; the app
+// voice.
+//
+// NAV_BASE.csv adds the VORs (VOR, VOR/DME, VORTAC) with their magnetic
+// variation, which the NOTAM helper uses to give the flight area as a
+// fix/radial/distance (e.g. GNV123010.5). Procedure-specific rows (STARs, DPs) and 121.5 are dropped; the app
 // lists 121.5 itself.
 
 /** Bump to rebuild freq.json within a NASR cycle when the format changes. */
-export const FREQ_VERSION = 1;
+export const FREQ_VERSION = 2;
 
 /** Florida plus neighbors, same as the MTR file. [w, s, e, n] */
 export const FREQ_COVERAGE = [-91, 23, -76, 34];
@@ -140,4 +144,36 @@ export function buildFrequencies({ frq, awos = [] }, box = FREQ_COVERAGE) {
     fss: [...fss.values()],
     stats: { ...stats, sites: sites.size, wx: wx.size, center: center.size, fss: fss.size },
   };
+}
+
+/** NAV_TYPE values a fix/radial/distance can be taken from. */
+const VOR_TYPES = new Set(['VOR', 'VOR/DME', 'VORTAC']);
+
+/**
+ * VORs in the box from NAV_BASE.csv, for fix/radial/distance.
+ *   [{ id, type, name, city, lat, lon, varn }]  varn: magnetic variation in
+ *   degrees, east positive, west negative (Florida is about 5 to 7 W).
+ * Shut down and decommissioned stations are dropped.
+ *
+ * @param {Record<string, string>[]} navBase
+ * @param {number[]} [box]
+ */
+export function buildNavaids(navBase, box = FREQ_COVERAGE) {
+  const out = new Map();
+  for (const r of navBase) {
+    const type = String(r.NAV_TYPE ?? '').trim().toUpperCase();
+    if (!VOR_TYPES.has(type)) continue;
+    const status = String(r.NAV_STATUS ?? '').trim().toUpperCase();
+    if (status && !status.startsWith('OPERATIONAL')) continue;
+    const lat = num(r.LAT_DECIMAL);
+    const lon = num(r.LONG_DECIMAL);
+    if (!inBox(lat, lon, box)) continue;
+    const v = Number(r.MAG_VARN);
+    if (!Number.isFinite(v)) continue;
+    const hemis = String(r.MAG_VARN_HEMIS ?? '').trim().toUpperCase();
+    const id = String(r.NAV_ID ?? '').trim().toUpperCase();
+    if (!id) continue;
+    out.set(id, { id, type, name: title(r.NAME), city: title(r.CITY), lat, lon, varn: hemis === 'W' ? -v : v });
+  }
+  return [...out.values()];
 }

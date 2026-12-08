@@ -1,7 +1,7 @@
 import './styles.css';
 import { MapView, type DrawMode } from './ui/map';
 import { $, esc, download, STATUS_LABEL } from './ui/dom';
-import { DEFAULT_PLAN, planGeometry, runChecks, authInput, planWindow, crewedReport, type Plan, type Geometry, type RunResult } from './plan';
+import { DEFAULT_PLAN, planGeometry, runChecks, authInput, planWindow, effectiveLight, crewedReport, type Plan, type Geometry, type RunResult } from './plan';
 import { evaluateWeather, fmtTime, type WeatherReport } from './checks/weather';
 import { loadWeather, type WeatherData } from './data/weather';
 import { AIRCRAFT_PRESETS, preset } from './weather/aircraft';
@@ -28,6 +28,7 @@ import { loadFrequencies, frequenciesSaved, type FreqResult } from './data/freq'
 import { frequencyPlan, type FreqPlan } from './checks/frequencies';
 import { parseAltimeterSetting, altimeterReport, nearestAltimeter, settingErrorFt, mslToAgl, aglToMsl, hpaToInHg } from './weather/altimeter';
 import { groundElevation } from './data/elevation';
+import { notamDraft } from './notam/notam';
 import { cToF } from './weather/physics';
 import { STATION_RANGE_NM } from './checks/weather';
 import { loadDisplay, saveDisplay, applyDisplay, toggleSun, setTheme, THEME_LABEL, TEXT_LABEL, type Display, type Theme, type TextSize } from './ui/display';
@@ -46,6 +47,7 @@ function loadPlan(): Plan {
         brief: { ...structuredClone(DEFAULT_PLAN.brief), ...(saved.brief ?? {}) },
         crewed: { ...structuredClone(DEFAULT_PLAN.crewed), ...(saved.crewed ?? {}) },
         altimeter: { ...DEFAULT_PLAN.altimeter, ...(saved.altimeter ?? {}) },
+        notam: { ...DEFAULT_PLAN.notam, ...(saved.notam ?? {}) },
       };
     }
   } catch {
@@ -85,11 +87,13 @@ let coordNote = '';
 let coordText = plan.mark?.text ?? '';
 
 // ---------- Tabs ----------
+/** Settles once the Tools tab has rendered (it loads saved-data summaries first). */
+let toolsReady: Promise<void> = Promise.resolve();
 function showTab(name: string) {
   document.querySelectorAll<HTMLButtonElement>('.tabs button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === name)));
   for (const t of ['area', 'checks', 'brief', 'data']) $(`#tab-${t}`).classList.toggle('hidden', t !== name);
   $('#area-actions').classList.toggle('hidden', name !== 'area');
-  if (name === 'data') renderData();
+  if (name === 'data') toolsReady = renderData();
   if (name === 'brief') renderBrief();
 }
 document.querySelectorAll<HTMLButtonElement>('.tabs button').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab!)));
@@ -792,7 +796,17 @@ function updateFreshness() {
 
 function bindFreshness(root: HTMLElement) {
   root.querySelector('#rerun')?.addEventListener('click', run);
-  root.querySelectorAll<HTMLButtonElement>('[data-goto]').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.goto!)));
+  root.querySelectorAll<HTMLButtonElement>('[data-goto]').forEach((b) =>
+    b.addEventListener('click', async () => {
+      showTab(b.dataset.goto!);
+      const target = b.dataset.scroll;
+      if (target) {
+        // The Tools tab renders after an await; wait for it before scrolling.
+        await toolsReady;
+        document.getElementById(target)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }),
+  );
 }
 setInterval(updateFreshness, 60_000);
 window.addEventListener('online', updateFreshness);
@@ -1110,7 +1124,13 @@ function card(c: CheckResult, i: number, group: 'a' | 'r' | 'w' | 'c'): string {
       ({ f, j }) => `<li class="${f.status}" data-g="${group}" data-c="${i}" data-f="${j}">
         ${esc(f.text)}
         ${f.detail ? `<div class="detail">${esc(f.detail)}</div>` : ''}
-        ${f.link ? `<div><a href="${esc(f.link.href)}" target="_blank" rel="noopener">${esc(f.link.label)}</a></div>` : ''}
+        ${
+          f.link
+            ? f.link.href.startsWith('#tool:')
+              ? `<div><button class="linkish" data-goto="data" data-scroll="${esc(f.link.href.slice(6))}">${esc(f.link.label)}</button></div>`
+              : `<div><a href="${esc(f.link.href)}" target="_blank" rel="noopener">${esc(f.link.label)}</a></div>`
+            : ''
+        }
       </li>`,
     )
     .join('');
@@ -1165,6 +1185,145 @@ function exportKml() {
   download(`ffs-flight-area-${stamp}.kml`, kml, 'application/vnd.google-earth.kml+xml');
 }
 
+// ---------- NOTAM filing helper (Tools tab) ----------
+let navLoading = false;
+
+/** Copy text to the clipboard; falls back to a hidden text box where the Clipboard API is blocked. */
+async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try {
+      ok = document.execCommand('copy');
+    } catch {
+      ok = false;
+    }
+    ta.remove();
+    return ok;
+  }
+}
+
+/** Fields shown in a fixed-width font, so digits and letters are easy to read back. */
+const MONO = new Set(['frd', 'latlon', 'radius', 'alt', 'start', 'end', 'auth', 'aircraft']);
+
+function notamPath() {
+  if (result) return checkAuthorization(authInput(plan, geo), result.report.facts).path;
+  return plan.authChoice === 'auto' ? null : plan.authChoice;
+}
+
+function renderNotam() {
+  const root = document.getElementById('notam-body');
+  if (!root) return;
+  if (!geo) {
+    root.innerHTML = '<p class="hint">Draw the flight area on the Area tab first. The helper then fills in the NOTAM details from it.</p>';
+    return;
+  }
+  // The VOR list comes with the frequency file; load it once if the checks have not.
+  if (!freqData && !navLoading) {
+    navLoading = true;
+    loadFrequencies()
+      .then((fq) => (freqData = fq))
+      .catch(() => null)
+      .finally(() => {
+        navLoading = false;
+        renderNotam();
+      });
+  }
+  const w = planWindow(plan);
+  const n = plan.notam;
+  const d = notamDraft({
+    center: geo.notam.center,
+    radiusM: geo.notam.radiusM,
+    altitudeFt: plan.altitudeFt,
+    groundFt: result && !result.groundAssumed ? result.groundFt : null,
+    start: w.startSet ? w.start : null,
+    end: w.startSet ? w.end : null,
+    path: notamPath(),
+    mission: plan.mission,
+    los: plan.los,
+    light: effectiveLight(plan, geo),
+    state: n,
+    rpic: plan.brief.rpic,
+    aircraftName: plan.aircraft.name,
+    navaids: freqData?.data?.nav ?? null,
+    now: new Date(),
+  });
+  const reqText = {
+    required: 'Required: FFS files a (D) NOTAM for every COA or CoW flight.',
+    optional: 'Optional under Part 107 (FFS rule).',
+    unknown: 'Required for a COA or CoW flight. Run the checks to confirm the authorization path.',
+  }[d.required];
+  const copyBtn = (key: string, label = 'Copy') => `<button class="btn small" type="button" data-copy="${esc(key)}">${esc(label)}</button>`;
+  const rows = d.fields
+    .map(
+      (f) => `<tr><th>${esc(f.label)}</th><td><span class="${MONO.has(f.id) ? 'mono' : ''}">${f.value ? esc(f.value) : '<span class="muted">not set</span>'}</span>${f.note ? `<br><small>${esc(f.note)}</small>` : ''}</td>
+        <td>${f.value ? copyBtn(f.id) : ''}</td></tr>`,
+    )
+    .join('');
+  const others = d.otherFrd.length
+    ? `<p class="hint">If FSS asks for another VOR: ${d.otherFrd.map((x) => `<span class="mono">${esc(x.text)}</span> (${esc(x.nav.name)})`).join(', ')}.</p>`
+    : '';
+  root.innerHTML = `
+    <p class="hint"><strong>${esc(reqText)}</strong> Fills in what Flight Service asks for (COA C.1), from the flight area and the plan. Check each value before you submit.</p>
+    <ul class="findings">${d.notes.map((x) => `<li class="${x.status}">${esc(x.text)}</li>`).join('')}</ul>
+    <div class="grid2">
+      <label class="field">Pilot filing<input id="nt-name" type="text" autocomplete="name" placeholder="${esc(plan.brief.rpic || 'Name')}" value="${esc(n.contactName)}" /></label>
+      <label class="field">Phone during the flight<input id="nt-phone" type="tel" autocomplete="tel" placeholder="850-555-0100" value="${esc(n.contactPhone)}" /></label>
+      <label class="field">Aircraft FAA registration<input id="nt-ac" type="text" autocapitalize="characters" spellcheck="false" placeholder="FA3..." value="${esc(n.aircraftId)}" /></label>
+      <label class="field">Extra activity details (optional)<input id="nt-rmk" type="text" placeholder="e.g. Fire mapping, Big Swamp Fire" value="${esc(n.remarks)}" /></label>
+    </div>
+    <table class="data notam-table">${rows}</table>
+    ${others}
+    <h3>About what the NOTAM will read ${copyBtn('preview')}</h3>
+    <pre class="notam-pre">${esc(d.preview)}</pre>
+    <p class="hint">Flight Service writes the final text and adds the location code and NOTAM number.</p>
+    <h3>Phone call or paste ${copyBtn('script', 'Copy all')}</h3>
+    <pre class="notam-pre">${esc(d.script)}</pre>
+    <div class="row">
+      <a class="btn primary" href="https://www.1800wxbrief.com/" target="_blank" rel="noopener">Open 1800wxbrief.com</a>
+      <a class="btn" href="tel:18774876867">Call NOTAM FSS 1-877-487-6867</a>
+    </div>
+    <label class="field">NOTAM number, once filed<input id="nt-no" type="text" placeholder="e.g. 12/345" value="${esc(plan.notamNumber)}" /></label>
+    <p class="hint">Cancel the NOTAM when the flight is done or will not happen (COA C.3). This is the same box as on the Area tab; the NOTAM check on the Checks tab turns Clear once it is filled in.</p>
+    <p class="hint" id="nt-status" role="status"></p>`;
+  const values: Record<string, string> = Object.fromEntries(d.fields.map((f) => [f.id, f.value]));
+  values.preview = d.preview;
+  values.script = d.script;
+  root.querySelectorAll<HTMLButtonElement>('[data-copy]').forEach((b) =>
+    b.addEventListener('click', async () => {
+      const ok = await copyText(values[b.dataset.copy!] ?? '');
+      const st = document.getElementById('nt-status');
+      if (st) st.textContent = ok ? 'Copied.' : 'Could not copy. Press and hold the text to copy it.';
+      b.textContent = ok ? 'Copied' : 'Copy failed';
+      setTimeout(() => (b.textContent = b.dataset.copy === 'script' ? 'Copy all' : 'Copy'), 1500);
+    }),
+  );
+  const bind = (sel: string, set: (v: string) => void) =>
+    root.querySelector<HTMLInputElement>(sel)?.addEventListener('change', (e) => {
+      set((e.target as HTMLInputElement).value);
+      savePlan();
+      renderNotam();
+      if (sel === '#nt-no') {
+        renderArea();
+        renderChecks();
+      }
+    });
+  bind('#nt-name', (v) => (n.contactName = v.trim()));
+  bind('#nt-phone', (v) => (n.contactPhone = v.trim()));
+  bind('#nt-ac', (v) => (n.aircraftId = v.trim().toUpperCase()));
+  bind('#nt-rmk', (v) => (n.remarks = v.trim()));
+  bind('#nt-no', (v) => (plan.notamNumber = v.trim()));
+}
+
 // ---------- Data tab ----------
 async function renderData() {
   const body = $('#tab-data');
@@ -1199,6 +1358,8 @@ async function renderData() {
     <div id="display-settings"></div>
     <h2>Altimeter <button class="why inline" id="alt-help" aria-label="How to use the altimeter tool">Help</button> <button class="why inline" data-rules="FAA-altimeter,CFR-107.51" aria-label="How the altimeter numbers are worked out">Why?</button></h2>
     <div id="alt-tool"></div>
+    <h2 id="notam-tool">NOTAM filing <button class="why inline" data-rules="FFS-NOTAM,COA-C1,COA-C2,COA-C3,COA-C4" aria-label="Rules behind the NOTAM">Why?</button></h2>
+    <div id="notam-body"></div>
     <h2>Field reference</h2>
     <p class="hint">Emergency steps and incident aviation basics. FFS policy first; NWCG fills the gaps.</p>
     <div class="field-ref">${fieldReferenceHtml(esc)}</div>
@@ -1238,6 +1399,7 @@ async function renderData() {
   });
   renderDisplaySettings();
   renderAltimeter();
+  renderNotam();
   document.getElementById('dl-pack')?.addEventListener('click', async (e) => {
     const btn = e.target as HTMLButtonElement;
     btn.disabled = true;
