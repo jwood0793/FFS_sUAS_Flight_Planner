@@ -1,3 +1,4 @@
+import { dataBase } from '../native/dataBase';
 import { plainError } from './errors';
 import { get, set } from 'idb-keyval';
 import type { Feature } from 'geojson';
@@ -20,7 +21,7 @@ interface TfrFile {
 
 const KEY = 'tfr:last';
 
-export const tfrDataUrl = () => `${import.meta.env.BASE_URL}${TFR_DATA_PATH}`;
+export const tfrDataUrl = () => `${dataBase()}${TFR_DATA_PATH}`;
 
 /**
  * Load all current TFR areas. The deploy workflow pulls them from the FAA TFR

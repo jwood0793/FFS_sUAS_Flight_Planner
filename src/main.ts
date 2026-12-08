@@ -28,6 +28,9 @@ import { loadFrequencies, frequenciesSaved, type FreqResult } from './data/freq'
 import { frequencyPlan, type FreqPlan } from './checks/frequencies';
 import { parseAltimeterSetting, altimeterReport, nearestAltimeter, settingErrorFt, mslToAgl, aglToMsl, hpaToInHg } from './weather/altimeter';
 import { groundElevation } from './data/elevation';
+import { barometerAvailable, readBarometer, isNative } from './native/barometer';
+import { SystemBars, SystemBarsStyle } from '@capacitor/core';
+import { baroReport, PHONE_TYPICAL_ERROR_HPA } from './weather/baro';
 import { notamDraft } from './notam/notam';
 import { cToF } from './weather/physics';
 import { STATION_RANGE_NM } from './checks/weather';
@@ -1007,6 +1010,52 @@ function altimeterGround(): { ft: number | null; label: string; assumed: boolean
 
 const ft = (v: number) => `${Math.round(v).toLocaleString('en-US')} ft`;
 
+// ---------- Phone barometer (Android app only) ----------
+/** null until known; false on the web and on devices without a pressure sensor. */
+let baroAvail: boolean | null = null;
+type BaroState = { hPa: number; at: number; sensor: string; samples: number; accuracy: number } | { reading: true } | { error: string };
+let baro: BaroState | null = null;
+
+function takeBaroReading() {
+  baro = { reading: true };
+  renderAltimeter();
+  readBarometer()
+    .then((r) => {
+      baro = r.available && r.hPa ? { hPa: r.hPa, at: Date.now(), sensor: r.sensor ?? 'barometer', samples: r.samples ?? 0, accuracy: r.accuracy ?? -1 } : { error: 'This device has no barometer.' };
+    })
+    .catch((e) => (baro = { error: plainError(e) }))
+    .finally(() => renderAltimeter());
+}
+
+function baroSection(settingHpa: number | null, groundFt: number | null): string {
+  if (!baroAvail) return '';
+  const head = '<h3>Phone barometer</h3>';
+  const btn = (label: string) => `<div class="row"><button class="btn small" id="baro-read" ${baro && 'reading' in baro ? 'disabled' : ''}>${label}</button></div>`;
+  if (!baro) return `${head}<p class="hint">Reads this device's pressure sensor: station pressure and pressure altitude where you stand, and a cross-check on the altimeter setting.</p>${btn('Read barometer')}`;
+  if ('reading' in baro) return `${head}<p class="hint">Reading the barometer (2 seconds)… Hold the device still.</p>${btn('Reading…')}`;
+  if ('error' in baro) return `${head}<p class="hint err" role="alert">${esc(baro.error)}</p>${btn('Try again')}`;
+  const r = baroReport(baro.hPa, settingHpa, groundFt);
+  const age = Math.round((Date.now() - baro.at) / 60000);
+  const errFt = Math.round(PHONE_TYPICAL_ERROR_HPA * r.ftPerHpa);
+  const notes: string[] = [];
+  if (r.offsetFt != null && Math.abs(r.offsetFt) >= 60)
+    notes.push(
+      `On this setting the phone reads ${ft(Math.abs(r.offsetFt))} ${r.offsetFt > 0 ? 'above' : 'below'} the ground elevation. Either the setting is off for this spot or the phone's sensor is. Phone sensors are often off by about ${errFt} ft and sometimes 2 to 3 times that.`,
+    );
+  if (baro.accuracy === 0 || baro.accuracy === 1) notes.push('Android rates this reading as low accuracy. Take another reading after the device settles.');
+  return `${head}
+    <dl class="kv">
+      <dt>Station pressure</dt><dd>${r.stationHpa.toFixed(1)} hPa (${hpaToInHg(r.stationHpa).toFixed(2)} inHg)</dd>
+      <dt>Pressure altitude here</dt><dd>${ft(Math.round(r.pressureAltFt / 10) * 10)}</dd>
+      ${r.indicatedMslFt != null ? `<dt>Altitude on ${hpaToInHg(settingHpa!).toFixed(2)}</dt><dd>${ft(Math.round(r.indicatedMslFt / 10) * 10)} MSL</dd>` : ''}
+      ${r.offsetFt != null ? `<dt>Difference from ground</dt><dd>${r.offsetFt >= 0 ? '+' : '−'}${ft(Math.abs(Math.round(r.offsetFt / 10) * 10))}</dd>` : ''}
+      ${r.impliedSettingHpa != null ? `<dt>Setting the phone implies</dt><dd>${hpaToInHg(r.impliedSettingHpa).toFixed(2)} inHg</dd>` : ''}
+    </dl>
+    <p class="hint">${esc(baro.sensor)}, ${baro.samples} samples, ${age < 1 ? 'just now' : `${age} min ago`}. A phone barometer is a cross-check, not a certified altimeter: use the METAR or ATIS setting for altitudes you report.</p>
+    ${notes.map((n) => `<p class="hint warn">${esc(n)}</p>`).join('')}
+    ${btn('Read again')}`;
+}
+
 function renderAltimeter() {
   const root = document.getElementById('alt-tool');
   if (!root) return;
@@ -1080,6 +1129,7 @@ function renderAltimeter() {
     ${srcLine ? `<p class="hint">${esc(srcLine)}</p>` : ''}
     ${out}
     ${notes.map((n) => `<p class="hint warn">${esc(n)}</p>`).join('')}
+    ${baroSection(parsed?.ok ? parsed.hpa : null, ground.ft)}
     <h3>Convert MSL and AGL</h3>
     <div class="grid2">
       <label class="field">Altitude (ft MSL)<input id="alt-msl" type="number" inputmode="numeric" step="10" ${g == null ? 'disabled' : ''} /></label>
@@ -1108,6 +1158,7 @@ function renderAltimeter() {
   });
   set('alt-gft', (v) => (a.manualGroundFt = num(v)));
   set('alt-ground', (v) => (a.groundAt = v === 'center' || v === 'manual' ? v : Number(v)));
+  document.getElementById('baro-read')?.addEventListener('click', takeBaroReading);
   document.getElementById('alt-metar')?.addEventListener('click', () => {
     prefillAltimeter(true);
     renderAltimeter();
@@ -1442,6 +1493,12 @@ async function renderData() {
 
 // ---------- Start ----------
 useDisplay(display);
+// Android app: light status bar icons over the dark green header.
+if (isNative()) SystemBars.setStyle({ style: SystemBarsStyle.Dark }).catch(() => {});
+barometerAvailable().then((ok) => {
+  baroAvail = ok;
+  if (ok) renderAltimeter();
+});
 recompute(!!plan.shape);
 if (plan.mark) mapView.setMark(plan.mark.at, 'Entered point', !plan.shape);
 renderArea();

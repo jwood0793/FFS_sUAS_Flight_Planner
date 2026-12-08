@@ -1,3 +1,4 @@
+import { dataBase } from '../native/dataBase';
 import { plainError } from './errors';
 import { get, set, del } from 'idb-keyval';
 
@@ -98,7 +99,7 @@ export async function loadFrequencies(signal?: AbortSignal, force = false): Prom
   if (memo?.data && memo.source === 'live' && !force) return memo;
   let error: string | undefined;
   try {
-    const res = await fetch(`${import.meta.env.BASE_URL}${FREQ_PATH}`, { signal, cache: force ? 'no-cache' : 'default' });
+    const res = await fetch(`${dataBase()}${FREQ_PATH}`, { signal, cache: force ? 'no-cache' : 'default' });
     if (!res.ok) throw new Error(`Frequency list: HTTP ${res.status}`);
     const data = (await res.json()) as FreqFile;
     if (!Array.isArray(data.sites) || !data.sites.length) throw new Error(data.error ?? 'Frequency list is empty');
